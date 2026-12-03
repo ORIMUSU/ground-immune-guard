@@ -34,3 +34,5 @@ We do not promise a response time, a fix timeline, or a bounty. If a report cann
 Do not test against third-party systems without their authorization. Do not attempt to access accounts, credentials, or hosts that you do not own.
 
 The preview ships a simulated Broker and is not production-qualified. Reports that assume a dedicated Broker host or real credential isolation should say so; those deployments are outside this package.
+
+The separate Discord Webhook pack (`src/`, `tools/`, `examples/discord-*`) is also in scope for reports. It is a Linux-only technical preview; the approver mode shipped for it is a trial key in test mode, and it is not production-qualified. Never include a real webhook URL in a report: a Discord webhook URL is a bearer secret.

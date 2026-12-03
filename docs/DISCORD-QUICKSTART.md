@@ -1,6 +1,6 @@
 # Quickstart: put the Guard in front of a Discord webhook (10–15 min)
 
-For one developer, one Discord channel, one Linux machine. Every command, path, flag, field and return value below was read from the code in this tree (`tools/guard-broker.mjs`, `src/webhook-broker.mjs`, `src/webhook-sink.mjs`, `tools/guard-webhook-owner.mjs`, `tools/immune-approve.py`). The deeper reference (Japanese) is [`r52-discord-setup.md`](r52-discord-setup.md); where the two differ, this page is newer (see "Differences from r52" at the end).
+For one developer, one Discord channel, one Linux machine. Every command, path, flag, field and return value below was read from the code in this repository (`tools/guard-broker.mjs`, `src/webhook-broker.mjs`, `src/webhook-sink.mjs`, `tools/guard-webhook-owner.mjs`, `tools/immune-approve.py`).
 
 ## What this is, and the only supported setup
 
@@ -17,7 +17,7 @@ Not covered: Slack, email, payments, other chat services, a separate Broker mach
 - sudo, **once**, for step 2. Nothing after that needs it, and the agent never needs it.
 - A Discord server where you can create a webhook.
 
-Get this tree onto the machine so both users can read it (referred to as `$DA`, i.e. `…/product/da-slice`; keep it root- or owner-owned and not writable by `agent`).
+Get this repository onto the machine so both users can read it (referred to as `$DA`, i.e. the repository root; keep it root- or owner-owned and not writable by `agent`).
 
 ## 1. Try the whole flow first (2 min, no sudo, no Discord)
 
@@ -200,10 +200,10 @@ Delete the webhook in Discord (later sends stop with `WEBHOOK_GONE`), `shred`/`r
 - **Approval-screen record trust.** The `--record` file is written by the owner's own tool and compared by hash. It shows the bytes that tool printed; it does not prove what a human actually looked at or that the terminal showed them faithfully.
 - **2000-character limit.** A message over 2000 characters (or the byte equivalent) is refused by the Broker (`WEBHOOK_CONTENT_TOO_LONG`). There is no splitting. Files/attachments are not supported (`WEBHOOK_FILES_UNSUPPORTED`).
 - **`UNKNOWN_DELIVERY` hold.** On 5xx/timeout/disconnect the send state is unknown; the same body stays held until the owner resolves it by hand.
-- Evidence rows are in memory (step 9). The approval-screen UI is English (as of r57-external-pack-v3); statement bodies and file contents are shown as-is, including any Japanese in the message itself. The trial verifier is test mode only.
+- Evidence rows are in memory (step 9). The approval-screen UI is English; statement bodies and file contents are shown as-is, including any Japanese in the message itself. The trial verifier is test mode only.
 
-## Differences from `r52-discord-setup.md`
+## Notes
 
 - Ready-file mode is **0600** (the Broker's header comment says 0644; the actual mode is 0600 because the Broker sets a restrictive umask). Verified with `stat`.
 - `health` is KEYED/agent-side and returns the full object above; `OWNER_ONLY` applies to `unknown`, `resolve`, `verify-screen`.
-- No `owner_uid` field exists; this page adds the field table, the loopback demo and the sample.
+- There is no `owner_uid` config field: the owner is the Broker's own OS user. Unknown top-level config keys are ignored silently, so a typo does not raise an error.

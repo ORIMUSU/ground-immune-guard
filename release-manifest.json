@@ -16,7 +16,8 @@
     "This manifest describes the public Apache-2.0 repository and its GitHub Release tarballs. The current package is 0.1.0-preview.4.",
     "Historical preview.1 and preview.2 tarballs were published under PolyForm Free Trial 1.0.0. Their bytes and SHA-256 values are unchanged and are recorded below.",
     "sbom.json is the inventory of 0.1.0-preview.4 (copied unchanged from the tarball).",
-    "sourceExportIncluded refers to this git repository. From 0.1.0-preview.3 the release tarball itself contains the TypeScript sources of the Guard surface and admission kernel."
+    "sourceExportIncluded refers to this git repository. From 0.1.0-preview.3 the release tarball itself contains the TypeScript sources of the Guard surface and admission kernel.",
+    "brokerIncluded and sourceExportIncluded describe the Guard package (the 0.1.0-preview.4 tarball). The separate Discord Webhook pack in this git repository is described under discordWebhookPack."
   ],
   "releases": [
     {
@@ -78,5 +79,34 @@
       ],
       "validation": "validation-preview.4.json"
     }
-  ]
+  ],
+  "discordWebhookPack": {
+    "status": "unreleased technical preview; not part of any release tarball",
+    "platform": "Linux",
+    "target": "Discord Webhook (one channel)",
+    "entryPoints": [
+      "examples/loopback-demo.mjs",
+      "examples/loopback-demo.mjs --ssh",
+      "docs/DISCORD-QUICKSTART.md"
+    ],
+    "brokerIncluded": true,
+    "privilegeSeparation": "separate OS users on one machine (Broker and agent); separate machine not covered",
+    "approval": "SSH-signed (ssh-keygen -Y sign), English approval screen; trial key, test mode only",
+    "modes": [
+      "observe",
+      "enforce"
+    ],
+    "notIncluded": [
+      "Slack",
+      "email",
+      "other connectors",
+      "Broker on a separate machine",
+      "production approver mode",
+      "attachments",
+      "non-Linux systems",
+      "persistent evidence store",
+      "internal test suite"
+    ],
+    "productionQualified": false
+  }
 }

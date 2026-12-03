@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased: Discord Webhook Broker pack (Linux, preview; separate from the Guard package)
+
+No new tarball and no change to the `0.1.0-preview.4` package, its CLI or its behaviour.
+
+- Added a minimal pack for putting a human-approved Guard in front of one Discord webhook: `tools/guard-broker.mjs` (Broker on a Unix socket; holds the webhook URL and the evidence key), `tools/guard-webhook-owner.mjs` (owner commands), `tools/immune-approve.py` (approval screen and `ssh-keygen -Y sign`), `tools/discord-mock-receiver.mjs`, the Guard modules in `src/`, `config/labels.default.json`, and `examples/` (`loopback-demo.mjs`, `discord-agent-sample.mjs`, `discord-agent-ssh.mjs`, `guard-broker.json.example`).
+- Linux OS-user privilege separation: Broker and agent run as different OS users; the Broker gates callers by peer uid (`SO_PEERCRED`) and computes the evidence HMACs itself.
+- Approval card signed with an SSH key on a separate screen; the approval-screen UI is in English.
+- Broker modes `observe` (approve and record, never post) and `enforce`.
+- A rejected draft stays blocked after the Guard restarts (`DENY_NON_OVERRIDABLE`, `DENIED_CONTENT_RESUBMITTED`) when the host reloads the evidence rows.
+- One-command demos from a fresh clone, no sudo and no network: `node examples/loopback-demo.mjs` and `node examples/loopback-demo.mjs --ssh`. Setup guide: `docs/DISCORD-QUICKSTART.md`.
+- Verified on one Linux machine (Node.js v24.22.1, Python 3.13.5, gcc 14.2): both demos; and, with separate Broker and agent OS users and a local mock receiver instead of Discord, privilege separation (`EACCES` for the agent on the Broker's files), `observe` with 0 HTTP requests, one approved send with a matching `screen_sha256`, and reject then restart then resubmission blocked with 0 HTTP requests.
+- Not included: Slack, email, payments or other connectors; a Broker on a separate machine; production approver mode (the approver key is a trial key in test mode); attachments and message splitting; non-Linux systems; a persistent evidence store; the internal test suite. Not claimed to be production-proven.
+
 ## 0.1.0-preview.4 — 2026-11-12 (Technical Preview, GitHub prerelease)
 
 Tarball `ground-immune-guard-0.1.0-preview.4.tgz`, SHA-256 `6bdc758c1059b2e530393e9f9a61706bbb097410ab88afb80adde55668e88168`. Apache-2.0. **Anyone using Guard on Windows should upgrade from preview.3.**

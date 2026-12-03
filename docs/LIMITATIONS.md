@@ -16,3 +16,5 @@
 - The installable package ships a readable ESM build in `dist/`. The original TypeScript sources used to produce that build are not in this repository.
 
 Later, separate dummy-credential cross-UID evidence is bounded in [VERIFICATION.md](VERIFICATION.md). It does not change the bundled package or satisfy real-credential/deployment qualification.
+
+The separate Discord Webhook pack (see the [README](../README.md#new-discord-webhook-broker-pack-linux-preview)) has its own scope and limits in [DISCORD-QUICKSTART.md](DISCORD-QUICKSTART.md#known-limits-short-honest); the statements above describe the Guard package.

@@ -2,6 +2,8 @@
 
 **Agent operations get a verdict, never a silent allow.**
 
+> **New (Linux preview):** a Discord Webhook Broker pack with OS-user privilege separation and SSH-signed approval. Jump to [Discord Webhook Broker pack](#new-discord-webhook-broker-pack-linux-preview); try it with `node examples/loopback-demo.mjs`.
+
 ![Terminal: ADMITTED executes once; the replay, DENIED and UNRESOLVED never execute](docs/assets/guard-limited.gif)
 
 Coding agents and automations increasingly push commits, edit files and call APIs with *your* token. If the agent holds the credential, a bug, a bad plan or a prompt injection can use it too.
@@ -41,16 +43,59 @@ The diagram shows explicitly enabled enforcement. In the default **SHADOW** mode
 ## What this is not
 
 - Not a production-qualified security product, and not a demonstration of real-world hostile performance.
-- Not a dedicated Broker host, not a credential-provisioning service, and not a real GitHub write executor. No real credentials are used.
+- For the `0.1.0-preview.4` Guard package: not a dedicated Broker host, not a credential-provisioning service, and not a real GitHub write executor; no real credentials are used. (The separate Discord pack has a real Broker process and a real Discord webhook transport; see its section.)
 - Not a claim of physical or OS-level credential isolation. In-process binding is not process or OS isolation.
 - **Full IMMUNE is not in this repository.** Recovery, Governance and Adaptive layers of the broader unpublished system are not included, not activated by this preview, and not implied by installing the package.
-- This repository is documentation, examples, packaging scripts and release records. The installable package (release tarball) ships a readable ESM build in `dist/` together with the TypeScript sources of the Guard surface and admission kernel used to build it; those sources are not in this git repository.
+- This repository is documentation, examples, packaging scripts and release records, plus the separate Discord pack (`src/`, `tools/`, `config/`, `examples/discord-*`, `examples/loopback-demo.mjs`; see above). The installable package (release tarball) ships a readable ESM build in `dist/` together with the TypeScript sources of the Guard surface and admission kernel used to build it; those TypeScript sources are not in this git repository. The Discord pack's `src/` and `tools/` are plain `.mjs` and are in this repository.
 
 > **Technical Preview — read before use.** For local evaluation only. Ships a *simulated* Broker: no Broker host, no real credentials, no real GitHub write executor; not production-qualified. See [Limitations](docs/LIMITATIONS.md).
 
 **Who it's for:** teams letting AI agents or bots write to GitHub or internal systems who want an authorization boundary they control, and who want to evaluate this preview and give feedback.
 
-## Try it (no account, no credential, no network after download)
+## New: Discord Webhook Broker pack (Linux, preview)
+
+A second, separate part of this repository (**not** part of the `0.1.0-preview.4` tarball; that package and its CLI are unchanged): a minimal pack that puts a human-approved Guard in front of **one Discord webhook**. Plain ESM (`.mjs`), no dependencies, no build step.
+
+- **Discord Webhook Broker** (`tools/guard-broker.mjs`): a separate process on a Unix socket. It holds the webhook URL and the evidence key; the agent holds neither.
+- **Linux OS-user privilege separation**: the Broker runs as one OS user, the agent as a different, sudo-less one; the Broker checks the connecting peer's uid (`SO_PEERCRED`). One-time sudo setup is in [docs/DISCORD-QUICKSTART.md](docs/DISCORD-QUICKSTART.md).
+- **SSH-signed approval with an English approval screen**: every send is first a card. `tools/immune-approve.py` shows the exact statement on a separate screen and signs it with `ssh-keygen -Y sign`; the Guard verifies the signature, and the owner can later check the saved screen record against the evidence (`verify-screen`).
+- **`observe` / `enforce`**: in `observe` a card is approved and recorded but nothing is posted; in `enforce` an approved card is posted once.
+- **A rejection survives a restart**: a rejected draft stays blocked after the agent restarts (`DENY_NON_OVERRIDABLE` / `DENIED_CONTENT_RESUBMITTED`), provided the host persists and reloads the evidence rows (the examples keep them in memory only).
+
+### Try it: 1-command loopback demo (no sudo, no Discord account, no network)
+
+Needs Linux, Node.js, Python 3, a C compiler (`cc`) and `/usr/bin/ssh-keygen`. Verified with Node.js v24.22.1, Python 3.13.5 and gcc 14.2 on Debian; the Broker needs `process.execve`, which Node's documentation lists from v22.15 / v23.11, but those versions have **not** been tried.
+
+```sh
+git clone https://github.com/ORIMUSU/ground-immune-guard.git && cd ground-immune-guard
+node examples/loopback-demo.mjs          # observe phase (0 posts), then enforce phase (1 post); fake approver
+node examples/loopback-demo.mjs --ssh    # same, with a real ssh-keygen signature made by tools/immune-approve.py
+```
+
+The demo starts a throwaway Broker and a mock receiver on `127.0.0.1` with a dummy webhook URL, runs everything as **one** OS user, and removes its working directory (`./.guard-demo`; use `--workdir DIR` for a read-only checkout). It shows the Guard/Broker flow, **not** the OS-user separation. Expected last lines: `observe phase PASS; enforce phase PASS` and `ssh enforce phase PASS`. The plain demo uses a fake approver so it can run unattended; the `--ssh` run uses a real signature and prints an approval screen like this (excerpt; signature omitted):
+
+```text
+Statement sha256: cf04fb6f9d4a36abc5448ba81f7f6bf5eb91b56a8772e901933795374fc244f6
+Kind: approve   Environment: E-C
+Recipient: discord:trial   kind: partner   display name: Discord #trial (my own server)   scripts: ASCII
+Purpose: reply
+Reasons: ABOVE_RECIPIENT_CEILING
+Body: (body: 32 chars / 1 lines / sha256 90f3664ed30896b6)
+Hello from the Guard ssh sample.
+Type every recipient ID exactly, in full (space-separated if more than one):
+```
+
+Next: set up the real two-OS-user arrangement and a real Discord webhook with [docs/DISCORD-QUICKSTART.md](docs/DISCORD-QUICKSTART.md) (10-15 minutes).
+
+### What is verified, and what is not
+
+- **Run and checked:** the two demo commands above from a clean checkout of this repository; and, on one Linux machine with separate OS users (Broker uid and agent uid) and a local mock receiver in place of Discord: the agent user gets `EACCES` on the Broker's config, webhook URL, HMAC key, journal and logs; `observe` sends 0 HTTP requests; an approved send (real `ssh-keygen -Y sign`, `screen_sha256` matched) posts exactly 1 message; a rejected draft is still `DENY` after a Guard restart with 0 HTTP requests.
+- **Scope:** Linux, one machine, separate OS users, Discord Webhook, one channel. The approver key is a trial key in test mode (`createSshVerifier({mode:'test'})`, namespace `immune-guard-test-v1`).
+- **Not included / not supported:** Slack, email, payments or any other connector; a Broker on a separate machine; production approver mode; attachments and message splitting (messages over 2000 characters are refused); non-Linux systems; a persistent evidence store (rows are in memory unless your host saves them). The internal test suite is not published here.
+- **Not claimed:** general production readiness. This is a technical preview verified in a narrow setting. The approval-screen record shows what the owner's tool printed; it does not prove what a person looked at. See "Known limits" in [docs/DISCORD-QUICKSTART.md](docs/DISCORD-QUICKSTART.md).
+- Comments inside the pack's source files still contain some internal development notes and non-English text; they do not affect behaviour.
+
+## Try it: Guard CLI (no account, no credential, no network after download)
 
 Requires Node.js 22 or later and npm. Verified on Linux (Node 22.23.4 / npm 10.9.9 and Node 24.22.1 / npm 11.21.1), Windows 11 (Node 24.14.0) and macOS (Apple Silicon, macOS 26.6.2, Node 24.15.0 / npm 11.12.1). Run it in a **new, empty directory**.
 
@@ -87,7 +132,7 @@ These commands use local, non-production authority and a simulated Broker; no cr
 ## Preview boundaries
 
 - **Included:** intent evaluation, scope binding, local evidence, a local CLI, GitHub metadata mapping, and preview Broker binding that rejects a changed operation after admission (LIMITED_BLOCKING).
-- **Not included:** a dedicated Broker host, credential provisioning, a real GitHub write transport, and the Recovery, Governance and Adaptive layers of Full IMMUNE.
+- **Not included (Guard package):** a dedicated Broker host, credential provisioning, a real GitHub write transport, and the Recovery, Governance and Adaptive layers of Full IMMUNE.
 - **No isolation claim:** the package does not establish physical credential isolation, and in-process binding is not process or OS isolation. A trusted host must own policy, providers, evidence and execution. Separate, later non-production cross-UID evidence ([Verification](docs/VERIFICATION.md)) does not qualify the package for production enforcement.
 
 Read [Security Model](docs/SECURITY-MODEL.md), [Threat Model](docs/THREAT-MODEL.md), [Limitations](docs/LIMITATIONS.md) and [Data Handling](docs/PRIVACY.md). [API](docs/API.md) is a preview surface, not a promise of permanent compatibility.
@@ -123,7 +168,7 @@ The approved preview distribution route is a public GitHub repository plus a Git
 
 ## What this repository contains
 
-This repository contains reviewed documentation, examples, packaging scripts and community files. Installable tarballs are attached to [GitHub Releases](https://github.com/ORIMUSU/ground-immune-guard/releases) and their SHA-256 digests are listed in `SHA256SUMS`. It contains no history or source from the private development repository, no private host evidence and no deployment credentials.
+This repository contains reviewed documentation, examples, packaging scripts and community files. Installable tarballs are attached to [GitHub Releases](https://github.com/ORIMUSU/ground-immune-guard/releases) and their SHA-256 digests are listed in `SHA256SUMS`. Apart from the Discord pack, it contains no source from the private development repository; it contains no private history, no private host evidence and no deployment credentials.
 
 See [Verification](docs/VERIFICATION.md), [Architecture](docs/ARCHITECTURE.md), [Changelog](CHANGELOG.md), `release-manifest.json`, `SHA256SUMS` and `sbom.json`.
 

@@ -44,3 +44,14 @@ Copy `examples/first-operation.mjs` (in the repository, or `node_modules/@ground
 `createDevelopment` is a trusted-host **NON_PRODUCTION** fixture. Never let an Agent set `approvedOperations`, replace the authority provider, or choose the executor. A deployed integration must authenticate the caller, derive its actor identity server-side, resolve policy/evidence independently and retain exact reviewed mutation data at the trusted Broker. See [Security Model](docs/SECURITY-MODEL.md) before connecting a real system.
 
 A fresh installation test validates these commands offline for JS and emitted TS. Human completion time has not been measured.
+
+## Discord Webhook pack (Linux)
+
+Separate from the Guard package above. From a clone of this repository:
+
+```sh
+node examples/loopback-demo.mjs          # observe + enforce, throwaway Broker and mock receiver on 127.0.0.1
+node examples/loopback-demo.mjs --ssh    # same, with a real ssh-keygen signature (tools/immune-approve.py)
+```
+
+Needs Linux, Node.js (v24.22.1 verified), Python 3, `cc` and `/usr/bin/ssh-keygen`; no sudo, no Discord account, no network. Expected end: `observe phase PASS; enforce phase PASS` / `ssh enforce phase PASS`. For the real setup (Broker and agent as separate OS users, a real Discord webhook) follow [docs/DISCORD-QUICKSTART.md](docs/DISCORD-QUICKSTART.md). Scope and limits are listed in the [README](README.md#what-is-verified-and-what-is-not).

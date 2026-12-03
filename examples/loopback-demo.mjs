@@ -55,8 +55,15 @@ try{
       await waitFor(join(AD,'stmt.txt'));
       const o=spawnSync('python3',[join(ROOT,'tools/immune-approve.py'),'sign',join(AD,'stmt.txt'),'--key',key,'--ns','immune-guard-test-v1','--record',join(A,'screens')],
         {input:'discord:trial\n',env:{PATH:process.env.PATH,PYTHONIOENCODING:'utf-8'},encoding:'utf8'});
-      console.log(`   immune-approve.py sign exit ${o.status}; screen record: ${spawnSync('ls',[join(A,'screens')],{encoding:'utf8'}).stdout.trim().split('\n').join(', ')}`);
+      const recs=spawnSync('ls',[join(A,'screens')],{encoding:'utf8'}).stdout.trim().split('\n').filter(Boolean);
+      console.log(`   immune-approve.py sign exit ${o.status}; screen record: ${recs.join(', ')}`);
       writeFileSync(join(AD,'sign.err'),o.stderr);writeFileSync(join(AD,'sign.out'),o.stdout);
+      const rec=recs.find(n=>n.startsWith('screen-')&&n.endsWith('.txt'));
+      if(rec){const screen=readFileSync(join(A,'screens',rec),'utf8');
+        process.stdout.write('--- approval screen (rendered by tools/immune-approve.py) ---\n');
+        process.stdout.write(screen);
+        if(!screen.endsWith('\n'))process.stdout.write('\n');
+        process.stdout.write('--- end approval screen ---\n');}
       s={status:await exited,stdout:out,stderr:''};}
     process.stdout.write(s.stdout);if(s.status!==0)process.stdout.write(s.stderr);
     const got=lines().slice(before);console.log(`   mock receiver requests in this phase: ${got.length}`+got.map(g=>` [message_id=${g.response.message_id} content="${g.content}"]`).join(''));

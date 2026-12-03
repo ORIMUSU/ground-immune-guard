@@ -36,7 +36,7 @@ This builds the two tiny C helpers in a throwaway directory, starts a Broker aga
 | `3-executed` | `decision: EXECUTED`, `message_id` | posted (the `message_id` is Discord's, via `?wait=true`) |
 | `4a-rejected` / `4b-after-restart` | `REJECTED`, then `DENY` + `DENIED_CONTENT_RESUBMITTED` | the owner rejected a draft; after the agent restarted, the same text is still blocked |
 
-The sample uses a **fake approver** and a placeholder screen hash. They exist only so the demo can run unattended; the real approval is step 8. To see the same flow with a **real SSH signature** (throwaway key without passphrase in the work directory, the real `tools/immune-approve.py sign` fed through a pipe, no TTY needed), run `node examples/loopback-demo.mjs --ssh [--workdir DIR]`: it ends with `EXECUTED` and a `message_id` (enforce phase only).
+The sample uses a **fake approver** and a placeholder screen hash. They exist only so the demo can run unattended; the real approval is step 8. To see the same flow with a **real SSH signature** (throwaway key without passphrase in the work directory, the real `tools/immune-approve.py sign` fed through a pipe, no TTY needed), run `node examples/loopback-demo.mjs --ssh [--workdir DIR]`: it prints the English approval screen to standard output and ends with `EXECUTED` and a `message_id` (enforce phase only). `reasons: ["ABOVE_RECIPIENT_CEILING"]` on the demo card is the intended policy trigger: an external/partner recipient exceeds the auto-allow ceiling, so Guard pauses for explicit human approval rather than sending automatically.
 
 ## 2. One-time root preparation (once, with sudo)
 

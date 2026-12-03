@@ -2,7 +2,7 @@
 
 ## Is this open source?
 
-The materials in this repository are licensed under the Apache License 2.0. The installable package ships a readable ESM build in `dist/`. The original TypeScript sources used to produce that build are not in this repository. Third-party components remain under their own terms; see `THIRD-PARTY-NOTICES.txt` and `LICENSE`.
+The materials in this repository are licensed under the Apache License 2.0. The installable Guard package ships a readable ESM build in `dist/`. The original TypeScript sources used to produce that build are not in this repository. The Linux Discord Webhook pack's plain ESM and Python sources (`src/`, `tools/`) are in this repository. Third-party components remain under their own terms; see `THIRD-PARTY-NOTICES.txt` and `LICENSE`.
 
 ## Is this an antivirus?
 
@@ -14,7 +14,7 @@ It can keep an out-of-scope request from executing through the enforcement path 
 
 ## Does the Agent ever see the credential?
 
-In the intended qualified Broker deployment it must not. The shipped local demo has no credential at all. Real-host isolation is not yet verified for this preview; same-process testing does not prove isolation.
+In the intended qualified Broker deployment it must not. The Guard CLI local demo has no credential at all. In the Linux Discord pack, the Broker holds the webhook URL and the evidence key; the agent holds neither (the 1-command loopback demo uses only a dummy URL on `127.0.0.1`). OS-user separation on one Linux machine is described in [Discord Quickstart](DISCORD-QUICKSTART.md); isolation of a dedicated Broker host is not yet verified. Same-process testing does not prove isolation.
 
 ## What happens when Guard is unavailable?
 
@@ -34,7 +34,7 @@ No. Default Guard covers admission, binding and local evidence. Those advanced l
 
 ## What if Broker is compromised?
 
-A compromised credential-holding host may misuse its credential. Restrict remote permissions and branch rules, and plan revocation. Full root compromise is outside the claimed protection. This preview's Broker is simulated and holds no real credential.
+A compromised credential-holding host may misuse its credential. Restrict remote permissions and branch rules, and plan revocation. Full root compromise is outside the claimed protection. The Guard CLI package's Broker is simulated and holds no real credential. The Linux Discord pack's Broker holds the webhook URL; if that Broker process or its OS user is compromised, the webhook can be misused. The pack is a single-channel Linux preview, not a qualified dedicated-host deployment.
 
 ## Can I start in Shadow?
 
@@ -46,4 +46,4 @@ The package includes no telemetry or automatic evidence upload. Evidence is loca
 
 ## Is this production-ready?
 
-No. It is a Technical Preview for local evaluation with a simulated Broker. Physical and real-credential qualification have not been completed. See [LICENSE](../LICENSE) (Apache-2.0) and [Limitations](LIMITATIONS.md). Local tests and small controlled pilots are not production certification.
+No. It is a Technical Preview for local evaluation. The Guard CLI package uses a simulated Broker. The Linux Discord pack uses a real Broker process and a real Discord webhook transport for one channel on one machine; it is also a preview, not a general production-proven deployment. Physical qualification of a dedicated Broker host has not been completed. See [LICENSE](../LICENSE) (Apache-2.0) and [Limitations](LIMITATIONS.md). Local tests and small controlled pilots are not production certification.

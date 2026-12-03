@@ -18,7 +18,7 @@ Guard checks an agent's proposed operation against an explicit scope and require
 
 **Default is SHADOW:** Guard only records what it *would* decide; it never blocks and never calls the Guard Broker.
 
-In explicitly enabled Limited Blocking, only an **ADMITTED** operation is handed to a separate **Broker**. The agent must not own the write credential or configure its own authority. This preview ships a *simulated* Broker, so it does not demonstrate physical credential isolation.
+In explicitly enabled Limited Blocking, only an **ADMITTED** operation is handed to a separate **Broker**. The agent must not own the write credential or configure its own authority. The Guard CLI package (`0.1.0-preview.4`) ships a *simulated* Broker and does not demonstrate physical credential isolation; the separate Linux Discord pack (below) uses a real Broker process and a real Discord webhook transport.
 
 ![Agent sends an operation intent to Guard; ADMITTED operations go to the Broker (simulated in this preview)](docs/assets/architecture.png)
 
@@ -48,7 +48,7 @@ The diagram shows explicitly enabled enforcement. In the default **SHADOW** mode
 - **Full IMMUNE is not in this repository.** Recovery, Governance and Adaptive layers of the broader unpublished system are not included, not activated by this preview, and not implied by installing the package.
 - This repository is documentation, examples, packaging scripts and release records, plus the separate Discord pack (`src/`, `tools/`, `config/`, `examples/discord-*`, `examples/loopback-demo.mjs`; see above). The installable package (release tarball) ships a readable ESM build in `dist/` together with the TypeScript sources of the Guard surface and admission kernel used to build it; those TypeScript sources are not in this git repository. The Discord pack's `src/` and `tools/` are plain `.mjs` and are in this repository.
 
-> **Technical Preview — read before use.** For local evaluation only. Ships a *simulated* Broker: no Broker host, no real credentials, no real GitHub write executor; not production-qualified. See [Limitations](docs/LIMITATIONS.md).
+> **Technical Preview — read before use.** For local evaluation only; not production-qualified. The Guard CLI package (`0.1.0-preview.4`) ships a *simulated* Broker: no Broker host, no real credentials, no real GitHub write executor. This repository also ships a separate Linux Discord Webhook Broker pack with a real Broker process and a real Discord webhook transport for **one channel on one Linux machine**; that pack is also a preview, not a general production-proven deployment. See [Limitations](docs/LIMITATIONS.md).
 
 **Who it's for:** teams letting AI agents or bots write to GitHub or internal systems who want an authorization boundary they control, and who want to evaluate this preview and give feedback.
 
@@ -72,7 +72,7 @@ node examples/loopback-demo.mjs          # observe phase (0 posts), then enforce
 node examples/loopback-demo.mjs --ssh    # same, with a real ssh-keygen signature made by tools/immune-approve.py
 ```
 
-The demo starts a throwaway Broker and a mock receiver on `127.0.0.1` with a dummy webhook URL, runs everything as **one** OS user, and removes its working directory (`./.guard-demo`; use `--workdir DIR` for a read-only checkout). It shows the Guard/Broker flow, **not** the OS-user separation. Expected last lines: `observe phase PASS; enforce phase PASS` and `ssh enforce phase PASS`. The plain demo uses a fake approver so it can run unattended; the `--ssh` run uses a real signature and prints an approval screen like this (excerpt; signature omitted):
+The demo starts a throwaway Broker and a mock receiver on `127.0.0.1` with a dummy webhook URL, runs everything as **one** OS user, and removes its working directory (`./.guard-demo`; use `--workdir DIR` for a read-only checkout). It shows the Guard/Broker flow, **not** the OS-user separation. Expected last lines: `observe phase PASS; enforce phase PASS` and `ssh enforce phase PASS`. The plain demo uses a fake approver so it can run unattended; the `--ssh` run uses a real signature and prints the English approval screen (exactly as recorded by `tools/immune-approve.py`) to standard output, like this (excerpt; signature omitted):
 
 ```text
 Statement sha256: cf04fb6f9d4a36abc5448ba81f7f6bf5eb91b56a8772e901933795374fc244f6
@@ -84,6 +84,8 @@ Body: (body: 32 chars / 1 lines / sha256 90f3664ed30896b6)
 Hello from the Guard ssh sample.
 Type every recipient ID exactly, in full (space-separated if more than one):
 ```
+
+`reasons: ["ABOVE_RECIPIENT_CEILING"]` on the demo card is the intended policy trigger: an external/partner recipient exceeds the auto-allow ceiling, so Guard pauses for explicit human approval rather than sending automatically.
 
 Next: set up the real two-OS-user arrangement and a real Discord webhook with [docs/DISCORD-QUICKSTART.md](docs/DISCORD-QUICKSTART.md) (10-15 minutes).
 
@@ -141,7 +143,7 @@ Read [Security Model](docs/SECURITY-MODEL.md), [Threat Model](docs/THREAT-MODEL.
 
 Guard is the published entry point. Full IMMUNE, a broader unpublished system, is not in this repository. That system contains separate Recovery, Governance and Adaptive mechanisms. They address authority lifecycle, incident and requirement evidence, independent verification, delegated promotion and recovery controls, and each needs its own trust roots, policies, evidence contracts and validation. See [Beyond the default Guard](docs/ADVANCED.md). Nothing in this preview activates those layers.
 
-In the intended enforcement deployment, a separately deployed Broker on a dedicated credential-holding host is the only component that holds the write credential; it receives only ADMITTED operations, and decisions and results are kept as local hash-chained evidence. This package ships only a simulated in-process Broker, and physical qualification of that deployment is not yet verified.
+In the intended enforcement deployment, a separately deployed Broker on a dedicated credential-holding host is the only component that holds the write credential; it receives only ADMITTED operations, and decisions and results are kept as local hash-chained evidence. The Guard CLI package still ships only a simulated in-process Broker. The Discord pack adds a real out-of-process Broker on Linux (one machine, one Discord channel, OS-user separation); physical qualification of a dedicated-host deployment, and general production readiness, are not yet verified.
 
 A historical local baseline ran 430 Full IMMUNE tests ([Metrics](docs/METRICS.md)); that is evidence of regression coverage, not of real hostile-production performance. None of it has been demonstrated in production.
 
@@ -149,7 +151,7 @@ A historical local baseline ran 430 Full IMMUNE tests ([Metrics](docs/METRICS.md
 
 Security reports: **security@orimusu.com**; see [reporting policy](SECURITY.md). Do not file sensitive vulnerability details in public issues.
 
-Questions, feedback and Shadow Pilot requests: open a [GitHub Discussion](https://github.com/ORIMUSU/ground-immune-guard/discussions) once Discussions are enabled, or email **immune@orimusu.com**. Start a pilot with one narrowly scoped operation and measure setup friction, decisions and latency before considering enforcement.
+Questions, feedback and Shadow Pilot requests: open a [GitHub Discussion](https://github.com/ORIMUSU/ground-immune-guard/discussions), or email **immune@orimusu.com**. Start a pilot with one narrowly scoped operation and measure setup friction, decisions and latency before considering enforcement.
 
 ## Contributing
 

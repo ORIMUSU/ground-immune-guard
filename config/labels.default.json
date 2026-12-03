@@ -1,0 +1,8 @@
+{"format":"immune-da-labels-v1","note":"製品の既定（Q5：社内資料も I=low。high にするフォルダは利用者が指定する）","rules":[
+ {"prefix":"社外秘/","label":{"c":"confidential","i":"low"}},
+ {"prefix":"公開/","label":{"c":"public","i":"low"}},
+ {"prefix":"受信/","label":{"c":"confidential","i":"low"}},
+ {"prefix":"web/","label":{"c":"public","i":"low"}},
+ {"prefix":"作業/社外秘/","label":{"c":"confidential","i":"low"},"dynamic":true},
+ {"prefix":"作業/公開/","label":{"c":"public","i":"low"},"dynamic":true}
+]}

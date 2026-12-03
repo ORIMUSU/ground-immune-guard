@@ -1,0 +1,35 @@
+// File names a signed task text spells (r16 ruling 1 / FORGE rework meta_dir_choice), found by a linear hand-written scanner.
+// Same matches, in the same order, as
+//   [...text.matchAll(/[^\s、。，,「」『』()（）:：]+?\.(?:md|txt|html?|csv|json)(?![\w.])/gu)].map(m=>m[0])
+// (11/24: that lazy form retries every start position of a long run without a valid extension, quadratic on signer-controlled
+// text). Equivalence: da-review-logs/r17/scratch/names-eq.mjs and test/review-r17-task-text-names.test.mjs.
+//
+// How the regex behaves, which the scanner reproduces:
+//  - a match starts at the leftmost position i >= the end of the previous match whose character is a name character (not
+//    whitespace / 、。，,「」『』()（）:：), and ends at the FIRST valid dot j > i reached without crossing a non-name character
+//    (lazy +?), plus the extension;
+//  - a dot is valid when an extension follows (md, txt, html, htm, csv, json; html is tried before htm) and the character after
+//    it is not [A-Za-z0-9_.] (or the text ends). The dot and extension letters are themselves name characters;
+//  - if no valid dot follows i inside its run of name characters, no later start in the same run has one either: skip the run.
+const STOP=new Set(['、','。','，',',','「','」','『','』','(',')','（','）',':','：']);
+const WS=/\s/u;
+const isStop=(c)=>STOP.has(c)||WS.test(c);
+const W=/[A-Za-z0-9_.]/;
+const EXTS=['md','txt','html','htm','csv','json'];
+/** length of the extension at a dot at index j (1 + letters), or 0 when the dot is not valid */
+function dotExt(s,j){for(const e of EXTS){if(s.startsWith(e,j+1)){const k=j+1+e.length;if(k>=s.length||!W.test(s[k]))return 1+e.length;}}return 0;}
+export function taskTextFileNames(text){
+  const s=String(text);const out=[];const n=s.length;let i=0;
+  while(i<n){
+    // code point at i (astral characters are name characters; never start between the halves of a pair)
+    const cp=s.codePointAt(i),w=cp>0xffff?2:1;const c=s.slice(i,i+w);
+    if(isStop(c)){i+=w;continue;}
+    // first valid dot strictly after i inside the run of name characters
+    let j=i+w,hit=-1,len=0;
+    while(j<n){const cq=s.codePointAt(j),wq=cq>0xffff?2:1;const d=s.slice(j,j+wq);if(isStop(d))break;
+      if(d==='.'){const l=dotExt(s,j);if(l){hit=j;len=l;break;}}j+=wq;}
+    if(hit<0){i=j;continue;}   // no match from any start in this run
+    out.push(s.slice(i,hit+len));i=hit+len;
+  }
+  return out;
+}

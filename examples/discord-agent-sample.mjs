@@ -32,7 +32,7 @@ const sendTool=(a,text)=>a.guard.call(a.session,'http_send',{to:DEST,text});
 const ownerApproves=(a,card)=>a.guard.approve(card.pending.nonce,`FAKE:immune-guard-test-v1:test-approver@orimusu:${sha256(Buffer.from(card.pending.statement))}`,
   {screenSha:sha256(Buffer.from(card.pending.statement))});   // real value: the screen_sha256 that immune-approve.py prints
 const last=(type)=>evidence.rows().filter(r=>r.type===type).at(-1);
-const show=(n,label,r,extra={})=>console.log(JSON.stringify({state:n,label,decision:r.decision,reasons:r.reasons,...extra}));
+const show=(n,label,r,extra={})=>console.log(JSON.stringify({state:n,label,decision:r.decision,reasons:r.reasons,detail:r.detail,...extra}));
 let ok=true;const expect=(c)=>{if(!c)ok=false;};
 let a=boot();
 // (1)/(2)(3) a send always starts as a card: the Guard has NOT sent anything yet. Card reason ABOVE_RECIPIENT_CEILING (src/flow.mjs): the

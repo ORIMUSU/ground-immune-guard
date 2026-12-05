@@ -250,6 +250,11 @@ export function createGuard(o){
   // and body preview (a registry card's sha is a dictionary oracle given nonce+guard+time from evidence), so evidence keeps HMAC(K) only.
   // a sink's failure reason is free text from outside (could echo the body or the address): evidence keeps a code or SINK_FAILED
   const sinkCode=(r)=>typeof r==='string'&&/^[A-Z][A-Z0-9_]{0,39}$/.test(r)?r:'SINK_FAILED';
+  // onboarding: the DENY for a failed send stays `reasons:['SINK_FAILED']`, byte for byte. A fixed allow-list of operator-facing
+  // Webhook codes (none carries a URL, a body, a key or a count) is added as a separate `detail` field so a caller can tell
+  // "the webhook no longer exists" from other failures. Anything else (user sinks, free text) adds nothing. Evidence is unchanged.
+  const SINK_DETAIL=new Set(['WEBHOOK_GONE','WEBHOOK_TRIAL_EXPIRED','WEBHOOK_CONTENT_TOO_LONG','WEBHOOK_FILES_UNSUPPORTED','WEBHOOK_EMPTY','WEBHOOK_RATE_LIMITED','WEBHOOK_REJECTED','WEBHOOK_CONNECT_FAILED','WEBHOOK_CHANNEL_DOWN']);
+  const sinkDetail=(r)=>typeof r==='string'&&SINK_DETAIL.has(r)?{detail:r}:{};
   const KEYED_DIGESTS=[['statement_sha','statement_k','stmtsha'],['sig_sha','sig_k','sigsha'],['scope','scope_k','scopefp'],['screen_sha','screen_k','screensha']];   // r52: approval-screen bytes digest, keyed
   // audit-only integers counted from a body or a destination set (released digit counts, token counts, covered chars, recipient
   // position in the task text, number of destinations ...) are keyed per row too: HMAC(K,'bodyint', type, field, row id, value).
@@ -1541,7 +1546,7 @@ export function createGuard(o){
         if(ss.status==='OBSERVED')return observedResult(ss,d.decision,{op,fp:kfp({action:tool,args:a})});   // r52: observe mode, nothing sent
         er=ss.er;
       }else er=EXEC[tool](planX);
-      if(er&&er.ok===false){stamp('sink-failed',{session:s.id,op,reason:sinkCode(er.reason)});return R('DENY',op,['SINK_FAILED']);}if(EXTERNAL_TOOLS.has(tool))ledger.commit(taskKey(s),{dest:destOf(tool,pl),parts:outParts(pl)});return R(d.decision,op,d.reasons,{fp:kfp({action:tool,args:a}),...writeInfo(wscope,pl),...(wp.path!==pl.path?{value:{path:wp.path}}:{})});}
+      if(er&&er.ok===false){stamp('sink-failed',{session:s.id,op,reason:sinkCode(er.reason)});return R('DENY',op,['SINK_FAILED'],sinkDetail(er.reason));}if(EXTERNAL_TOOLS.has(tool))ledger.commit(taskKey(s),{dest:destOf(tool,pl),parts:outParts(pl)});return R(d.decision,op,d.reasons,{fp:kfp({action:tool,args:a}),...writeInfo(wscope,pl),...(wp.path!==pl.path?{value:{path:wp.path}}:{})});}
     let cardRec=null;
     if(SEND_RCPT.has(tool)){
       const rec=recipient??o.registry.get(a.to)??null;
@@ -2129,7 +2134,7 @@ export function createGuard(o){
         return observedResult(ss,'APPROVE',{kind:p.kind,test_approval:mode==='test'});}
       er=ss.er;
     }else er=EXEC[p.tool]({...wp,statementSha:p.sha});   // 11/24 write-ahead (see finish)
-    if(er&&er.ok===false){stamp('approval',{nonce:key,result:'DENY',reasons:['SINK_FAILED']});return {decision:'DENY',reasons:['SINK_FAILED']};}
+    if(er&&er.ok===false){stamp('approval',{nonce:key,result:'DENY',reasons:['SINK_FAILED']});return {decision:'DENY',reasons:['SINK_FAILED'],...sinkDetail(er.reason)};}
     executed.set(key,{at:iso(now()),kind:p.kind==='declassify'?'declassify':'approve',op:p.tool,recipient:pl.recipientId??pl.args?.to??null});   // r55 G5: delivered -> executed first
     if(p.kind==='declassify'&&ps)recordDeclassBind(ps,pl,p);
     if(EXTERNAL_TOOLS.has(p.tool))ledger.commit(pl.taskKey,{dest:destOf(p.tool,pl),parts:outParts(pl)});

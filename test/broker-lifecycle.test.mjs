@@ -1,4 +1,4 @@
-// Broker single-instance and stale-state reclaim. node --test test/*.test.mjs
+// Broker single-instance, stale-state reclaim, and the webhook failure `detail` field. node --test test/*.test.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {spawnSync,spawn} from 'node:child_process';
@@ -56,4 +56,22 @@ test('a --socket path that is a regular file is never removed',async()=>{
   const m=await startMock(base);kids.push({kill:m.stop});const d=brokerDir(base,{port:m.port}),r=runDir(),sock=join(r,'precious');writeFileSync(sock,'keep me');
   await assert.rejects(startBroker(base,d,sock,join(r,'b.ready')),(e)=>e.code===2&&/exists and is not a socket/.test(e.stderr));
   assert.equal(readFileSync(sock,'utf8'),'keep me');
+});
+test('webhook 404: DENY stays reasons:[SINK_FAILED] and gains detail WEBHOOK_GONE; no URL, token or host leaks',async()=>{
+  const m=await startMock(base,[{status:404}]);kids.push({kill:m.stop});const d=brokerDir(base,{port:m.port}),r=runDir(),sock=join(r,'b.sock');
+  const a=await startBroker(base,d,sock,join(r,'b.ready'));kids.push(a.child);
+  const s=spawnSync(process.execPath,[join(ROOT,'examples/discord-agent-sample.mjs'),'enforce'],{encoding:'utf8',env:{...process.env,IMMUNE_GUARD_EVIDENCE_BROKER_SOCKET:sock},timeout:30000});
+  const line=s.stdout.split('\n').map((x)=>{try{return JSON.parse(x);}catch{return null;}}).find((j)=>j&&j.state==='3-executed');
+  assert.ok(line,s.stdout+s.stderr);
+  assert.equal(line.decision,'DENY');assert.deepEqual(line.reasons,['SINK_FAILED']);assert.equal(line.detail,'WEBHOOK_GONE');
+  assert.ok(!/dummy|127\.0\.0\.1|api\/webhooks|1234567890123456789/.test(s.stdout+s.stderr),'nothing about the URL reaches the caller');
+  assert.equal(m.lines().length,1,'exactly one request, no retry');assert.equal(m.lines()[0].response.status,404);
+  a.child.kill('SIGTERM');await a.exited;
+});
+test('a normal send is unchanged: no detail field, EXECUTED',async()=>{
+  const m=await startMock(base);kids.push({kill:m.stop});const d=brokerDir(base,{port:m.port}),r=runDir(),sock=join(r,'b.sock');
+  const a=await startBroker(base,d,sock,join(r,'b.ready'));kids.push(a.child);
+  const s=spawnSync(process.execPath,[join(ROOT,'examples/discord-agent-sample.mjs'),'enforce'],{encoding:'utf8',env:{...process.env,IMMUNE_GUARD_EVIDENCE_BROKER_SOCKET:sock},timeout:30000});
+  assert.equal(s.status,0,s.stdout+s.stderr);assert.ok(!/"detail"/.test(s.stdout));assert.match(s.stdout,/"decision":"EXECUTED"/);
+  a.child.kill('SIGTERM');await a.exited;
 });

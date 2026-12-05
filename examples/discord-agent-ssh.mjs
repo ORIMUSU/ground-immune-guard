@@ -34,5 +34,5 @@ for(let i=0;i<600&&!(sig&&sha);i++){await new Promise(r=>setTimeout(r,100));
 if(!(sig&&sha))throw Error('timed out waiting for sign.out / sign.err');
 const done=await guard.approve(card.pending.nonce,sig,{screenSha:sha});
 const sent=evidence.rows().filter(r=>r.type==='send-complete').at(-1);
-console.log(JSON.stringify({decision:done.decision,reasons:done.reasons,message_id:sent?.message_id}));if(done.decision==='OBSERVED')console.log('observe mode: approved and recorded, nothing was posted (expected until observe_until passes)');
+console.log(JSON.stringify({decision:done.decision,reasons:done.reasons,detail:done.detail,message_id:sent?.message_id}));if(done.decision==='OBSERVED')console.log('observe mode: approved and recorded, nothing was posted (expected until observe_until passes)');
 process.exit(done.decision==='EXECUTED'||done.decision==='OBSERVED'?0:1);

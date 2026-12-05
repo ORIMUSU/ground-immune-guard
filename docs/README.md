@@ -14,6 +14,7 @@ Start with the top-level [README](../README.md) and [Quickstart](../QUICKSTART.m
 | Concept demo | [Demo](DEMO.md) |
 | GitHub metadata mapping | [GitHub](GITHUB.md) |
 | Discord Webhook Broker pack (Linux preview): setup and limits | [Discord Quickstart](DISCORD-QUICKSTART.md) |
+| First-run errors and fixes (demo, CLI, Broker, Discord) | [Troubleshooting](TROUBLESHOOTING.md) |
 | What was verified, and how | [Verification](VERIFICATION.md), [Metrics](METRICS.md) |
 | Versions | [Versioning](VERSIONING.md) |
 | Advanced capabilities (not in this repository) | [Advanced](ADVANCED.md) |

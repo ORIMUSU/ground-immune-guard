@@ -1,6 +1,6 @@
 # Five-minute concept demo
 
-Install the package as in [Quickstart](../QUICKSTART.md); run `node demo.mjs` from the bundle with that dependency installed. No account, credential, GitHub connection or write is required.
+`demo.mjs` is in the git repository, not in the npm package, and it needs the package installed next to it. From a clone of this repository, in its top directory: `npm init -y`, then `npm install --offline --ignore-scripts /path/to/ground-immune-guard-0.1.0-preview.4.tgz` (download and checksum: [Quickstart](../QUICKSTART.md)), then `node demo.mjs`. Without the package it exits 2 and says what to do. (The Linux Discord pack demo is a different command: `node examples/loopback-demo.mjs`.) No account, credential, GitHub connection or write is required.
 
 1. Inspect the example: Agent input contains intent and a fingerprint, no credential.
 2. The trusted local fixture defines one reviewed operation and one exact scope.

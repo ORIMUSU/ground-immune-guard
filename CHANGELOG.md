@@ -13,6 +13,16 @@ No new tarball and no change to the `0.1.0-preview.4` package, its CLI or its be
 - Verified on one Linux machine (Node.js v24.22.1, Python 3.13.5, gcc 14.2): both demos; and, with separate Broker and agent OS users and a local mock receiver instead of Discord, privilege separation (`EACCES` for the agent on the Broker's files), `observe` with 0 HTTP requests, one approved send with a matching `screen_sha256`, and reject then restart then resubmission blocked with 0 HTTP requests.
 - Not included: Slack, email, payments or other connectors; a Broker on a separate machine; production approver mode (the approver key is a trial key in test mode); attachments and message splitting; non-Linux systems; a persistent evidence store; the internal test suite. Not claimed to be production-proven.
 
+Behaviour changes in the Discord pack (the `0.1.0-preview.4` package, its CLI and its behaviour are unchanged):
+
+- `examples/loopback-demo.mjs`: checks before starting (Linux, Node with `process.execve`, Unix-socket path of at most 107 bytes, no leftover work directory) and stops with exit 2 and a reason; prints the Broker's stderr when the Broker fails to start; cleans up and exits 130 on SIGINT/SIGTERM/SIGHUP; clear messages for a missing `cc` or `python3` and for a read-only checkout (`--workdir`).
+- `tools/guard-broker.mjs`: a socket path over 107 bytes and a Node without `process.execve` are refused at start-up with `BROKER_SOCKET: path too long` / `BROKER_NODE_TOO_OLD` (exit 2); the two absolute-path messages mention that `..` and `//` are not allowed.
+- `tools/guard-broker.mjs`: only one Broker per state directory and per socket. A second start exits 2 with `BROKER_ALREADY_RUNNING` and no longer removes the first Broker's socket and ready file; stale lock and socket files left by a killed Broker are cleaned up; a lock that cannot be read, or a `--socket` path that is not a socket, refuses to start. New file `guard-broker.lock` in the Broker's state directory.
+- `src/guard.mjs`: a failed webhook send still returns `DENY` with `reasons: ["SINK_FAILED"]`, and now also a `detail` field for a fixed list of operating states (for example `WEBHOOK_GONE` for HTTP 404). Evidence rows and decisions are unchanged.
+- `examples/discord-agent-ssh.mjs`: `OBSERVED` now prints a note and exits 0 (it exited 1).
+- `demo.mjs`: outside an installed npm package it exits 2 with instructions instead of `ERR_MODULE_NOT_FOUND`.
+- Documentation: `docs/TROUBLESHOOTING.md` (new), `docs/DISCORD-QUICKSTART.md` (prerequisites, time, secrecy, `test_loopback_only`), README section "Using it with OpenClaw" (sourced from OpenClaw's documentation, not verified in a real environment), `QUICKSTART.md` and `docs/DEMO.md` aligned.
+
 ## 0.1.0-preview.4 — 2026-11-12 (Technical Preview, GitHub prerelease)
 
 Tarball `ground-immune-guard-0.1.0-preview.4.tgz`, SHA-256 `6bdc758c1059b2e530393e9f9a61706bbb097410ab88afb80adde55668e88168`. Apache-2.0. **Anyone using Guard on Windows should upgrade from preview.3.**

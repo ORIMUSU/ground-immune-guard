@@ -1,6 +1,8 @@
-# Quickstart: put the Guard in front of a Discord webhook (10–15 min)
+# Quickstart: put the Guard in front of a Discord webhook
 
 For one developer, one Discord channel, one Linux machine. Every command, path, flag, field and return value below was read from the code in this repository (`tools/guard-broker.mjs`, `src/webhook-broker.mjs`, `src/webhook-sink.mjs`, `tools/guard-webhook-owner.mjs`, `tools/immune-approve.py`).
+
+**Time and what you need, honestly.** Step 1 (the loopback demo) takes about 2 minutes. Steps 2–10 are the real setup; nobody has timed them for a first-time user, and they are more than 15 minutes if you start from scratch: they need **sudo** (step 2 creates a second OS user), a Discord server where you have *Manage Webhooks*, a few files and a config to write, and a change to your own agent's send tool (step 7). If anything fails, see [TROUBLESHOOTING.md](TROUBLESHOOTING.md).
 
 ## What this is, and the only supported setup
 
@@ -12,8 +14,10 @@ Not covered: Slack, email, payments, other chat services, a separate Broker mach
 
 ## 0. Prerequisites
 
-- Linux (the Broker uses `SO_PEERCRED` and `/proc`). Tried on Debian with Node.js v24.22.1, Python 3.13.5, gcc 14.2. The Broker re-executes itself through `process.execve`, a Node API that Node's documentation lists from v22.15 / v23.11; those versions were **not** tried here.
-- `node`, `python3`, a C compiler (`cc`), `/usr/bin/ssh-keygen` (OpenSSH). No `npm install`; there are no dependencies.
+- Linux (the Broker uses `SO_PEERCRED` and `/proc`); not macOS or Windows. Tried on Debian with Python 3.13.5, gcc 14.2.
+- **Node.js 22.15 or newer.** The Broker re-executes itself through `process.execve` (Node v22.15 / v23.11 and later). Tested: 22.15.0, 22.23.5, 24.22.1, 24.23.0, 26.14.0 work; 20.20.2 and 22.14.0 do not start the Broker (`BROKER_NODE_TOO_OLD`).
+- `git`, `node`, `python3`, a C compiler (`cc`), `/usr/bin/ssh-keygen` (OpenSSH). No `npm install`; there are no dependencies.
+- **Placeholders you must replace in every command:** `owner` = the OS user that will run the Broker (`id -un`); `agent` = a different, sudo-less user (step 2 creates it); `$DA` = the repository root, e.g. `export DA=$HOME/ground-immune-guard`. Paths in the Broker's arguments must be absolute, normalised (no `..`) and, for the socket, at most 107 bytes.
 - sudo, **once**, for step 2. Nothing after that needs it, and the agent never needs it.
 - A Discord server where you can create a webhook.
 
@@ -72,6 +76,8 @@ The Broker also requires every ancestor directory of the key and URL files to be
 
 ## 4. Webhook URL
 
+**The webhook URL is a secret.** Anyone who has it can post to your channel as the webhook. Creating one needs the *Manage Webhooks* permission on the server (ask an admin if *Integrations* is missing). Keep it only in the 0600 file below; never in chat, issues, screenshots, shell history or logs. If it leaks, delete the webhook in Discord (step 11) and make a new one.
+
 In Discord: *Edit Channel → Integrations → Webhooks → New Webhook*, copy the URL. Do not paste it into chat or any other file.
 
 ```sh
@@ -96,6 +102,8 @@ chmod 640 /srv/guard-run/approver/allowed_signers /srv/guard-run/approver/krl
 
 Start from [`examples/guard-broker.json.example`](../examples/guard-broker.json.example) (plain JSON, no comments; it parses as shipped but its paths, uid and dates are **samples you must replace**).
 
+> **`webhook.test_loopback_only` must be `false` for a real Discord webhook, and it has no default.** The loopback demo and mock receivers need `true`; copying a demo config keeps `true`, and the Broker then refuses a Discord URL (`WEBHOOK_TEST_TARGET_NOT_LOOPBACK`). With `false`, only `https://discord.com/api/webhooks/<id>/<token>` URLs are accepted. `trial_expires_at` and `observe_until` in the example are fixed dates: replace them (an expired date is accepted at start but sends are then refused).
+
 | field | required | meaning |
 |---|---|---|
 | `evidence_key_path` | yes | absolute, normalised path of the 32-byte key file |
@@ -114,6 +122,8 @@ Start from [`examples/guard-broker.json.example`](../examples/guard-broker.json.
 
 ## 6. Start the Broker (as `owner`) and check readiness
 
+Run exactly **one** Broker per socket path. Before restarting after a config change, stop the old one (`pgrep -af guard-broker.mjs`, then `pkill -TERM -f 'guard-broker.mjs --socket /srv/guard-run/broker.sock'`; a clean stop removes `broker.ready`, `broker.sock` and the lock); a second Broker in the same state directory or on a live socket now refuses to start (`BROKER_ALREADY_RUNNING`, exit 2) and leaves the first untouched; a lock or socket left by a killed Broker is cleaned up on the next start. The Broker reads its config only at start (no reload), so restart it after every change. If you background it from your own script, use `( cd DIR && exec node … ) & PID=$!`: `$!` of `( cd DIR && node … & )` is the subshell, not node. A start-up failure prints one line with a code (never the URL); every code is explained in [TROUBLESHOOTING.md](TROUBLESHOOTING.md#3-real-setup-docsdiscord-quickstartmd).
+
 ```sh
 cd ~/.guard-broker && exec node "$DA/tools/guard-broker.mjs" \
   --socket /srv/guard-run/broker.sock --socket-mode 0660 --serve-guard \
@@ -124,7 +134,7 @@ cd ~/.guard-broker && exec node "$DA/tools/guard-broker.mjs" \
 
 `systemctl --user` works too (`WorkingDirectory=%h/.guard-broker`, same `ExecStart`).
 
-- `/srv/guard-run/broker.ready` appears only after the socket is accepting; it is removed at start-up and at stop. **Its mode is 0600** (an older note says 0644; that is not what happens). So `agent` can see that it exists but **cannot read it**; the owner can read it:
+- `/srv/guard-run/broker.ready` appears only after the socket is accepting; it is removed at start-up and at stop. **Its mode is 0600**. So `agent` can see that it exists but **cannot read it**; the owner can read it:
   `cat /srv/guard-run/broker.ready` → JSON with `ready`, `pid`, `socket`, `key_id`, `socket_mode`, `webhook` (`dest_id`, `mode`, `configured_mode`, `observe_until`, `trial_expires_at`, `test_loopback_only`, `url_k`, `ready`, `refusal`) and `at`. No URL, no key.
 - For the agent, readiness is: the file exists, then `createDiscordWebhookSink(...)` succeeds. It throws `WEBHOOK_NOT_READY` otherwise.
 - **`health` is an agent-side (KEYED) operation.** `node "$DA/tools/guard-webhook-owner.mjs" --socket /srv/guard-run/broker.sock health` works only for a uid in `allowed_uids` (the agent). It returns one JSON line: `ok`, `dest_id`, `mode`, `configured_mode`, `observe_until`, `trial_expires_at`, `test_loopback_only`, `url_k` (a 16-hex HMAC of the URL, not the URL), `ready`, `refusal`. As `owner` — not in `allowed_uids` — it answers `PEER_NOT_ALLOWED`; read the ready file instead. The **OWNER-only** operations are `unknown`, `resolve` and `verify-screen` (peer uid must equal the Broker's uid).

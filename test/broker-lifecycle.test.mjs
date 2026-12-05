@@ -75,3 +75,9 @@ test('a normal send is unchanged: no detail field, EXECUTED',async()=>{
   assert.equal(s.status,0,s.stdout+s.stderr);assert.ok(!/"detail"/.test(s.stdout));assert.match(s.stdout,/"decision":"EXECUTED"/);
   a.child.kill('SIGTERM');await a.exited;
 });
+test('a https Discord URL with test_loopback_only:true is refused with WEBHOOK_TEST_TARGET_NOT_LOOPBACK (docs name this code)',async()=>{
+  const m=await startMock(base);kids.push({kill:m.stop});const d=brokerDir(base,{port:m.port}),r=runDir();
+  writeFileSync(join(d,'webhook-url'),'https://discord.com/api/webhooks/123456789012345678/aaaaBBBBcccc_dddd-EEEE0000\n',{mode:0o600});   // made-up, never contacted: the Broker refuses at start
+  await assert.rejects(startBroker(base,d,join(r,'b.sock'),join(r,'b.ready')),(e)=>e.code===2&&/BROKER_WEBHOOK: WEBHOOK_TEST_TARGET_NOT_LOOPBACK/.test(e.stderr)&&!/aaaaBBBB|123456789012345678/.test(e.stderr));
+  assert.ok(!existsSync(join(r,'b.sock')),'no socket was opened');
+});

@@ -113,7 +113,7 @@ cat /srv/guard-run/broker.ready                  # after the new start: webhook.
 **3.5 Nothing is posted after approval, decision `OBSERVED`** — expected while `observe_until` is in the future (or `mode` is `observe`). Remove `observe_until` (or wait) and restart the Broker. (`examples/discord-agent-ssh.mjs` prints `OBSERVED` and a note and exits 0.)
 
 **3.6 Send fails: `DENY` with reason `SINK_FAILED`**
-The decision is `DENY` with `reasons: ["SINK_FAILED"]` (unchanged). For these Webhook failures the result also carries a **`detail`** field naming the operational cause (a fixed allow-list; never a URL, token, body or count). The full record is in the Broker's journal (`~/.guard-broker/webhook-journal.jsonl`, no URL inside). 
+The decision is `DENY` with `reasons: ["SINK_FAILED"]` (unchanged). For these Webhook failures the result also carries a **`detail`** field naming the operational cause (a fixed allow-list; never a URL, token, body or count). The full record is in the Broker's journal (`~/.guard-broker/webhook-journal.jsonl`, no URL inside).
 ```sh
 python3 -c "import json;[print({k:j.get(k) for k in ('type','outcome','code','http_status','tries')}) for j in map(json.loads,open('$HOME/.guard-broker/webhook-journal.jsonl'))]"
 ```

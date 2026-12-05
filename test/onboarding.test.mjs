@@ -1,5 +1,5 @@
 // Onboarding regression tests (plain node:test, no dependencies):  node --test test/*.test.mjs
-// They cover the first-run failure modes found in the onboarding rehearsal: unreadable demo failures, long socket paths,
+// They cover the first-run failure modes seen when following the README for the first time: unreadable demo failures, long socket paths,
 // old Node, missing cc/python3, interrupted demo, demo.mjs outside the npm package, and the real demos still passing.
 // Linux + Node >= 22.15 + cc + python3 + /usr/bin/ssh-keygen. Nothing leaves this machine (loopback mock receiver, dummy URL).
 import test from 'node:test';

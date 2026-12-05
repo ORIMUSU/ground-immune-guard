@@ -93,7 +93,7 @@ Type every recipient ID exactly, in full (space-separated if more than one):
 
 Next: set up the real two-OS-user arrangement and a real Discord webhook with [docs/DISCORD-QUICKSTART.md](docs/DISCORD-QUICKSTART.md). That needs `sudo` (to create the second OS user), a Discord server where you can manage webhooks, and changes to your own agent's send tool; its duration has not been measured for a first-time user.
 
-#### Using it with OpenClaw (OpenClaw と併用する)
+#### Using it with OpenClaw
 
 > **Not verified in a real environment.** Nobody has run OpenClaw together with this Guard. This repository contains **no OpenClaw adapter**. What follows only restates what OpenClaw's own documentation says (read on 2026-12-05; docs change, so re-check the linked pages) and says plainly where the documentation I read does not answer the question.
 

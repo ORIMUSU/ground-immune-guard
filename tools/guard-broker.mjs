@@ -54,10 +54,10 @@
 //   op,domain?,n,ms,queued_ms} when handling one request took >= --metrics-slow-ms (default 100) or it waited that long;
 //   {broker_metric:'peer_uid',result,ms,held} when the uid took >= that long or could not be read; {broker_metric:
 //   'loop_lag',ms} when the event loop was stalled >= --metrics-lag-ms (default 200; 100 ms tick, unref'd timer).
-import {createServer} from 'node:net';
+import {createServer,connect as netConnect} from 'node:net';
 import {spawn} from 'node:child_process';
 import {parseArgs} from 'node:util';
-import {chmodSync,existsSync,unlinkSync,openSync,fstatSync,lstatSync,readSync,closeSync,readFileSync,constants as FS} from 'node:fs';
+import {chmodSync,existsSync,unlinkSync,openSync,writeSync,fstatSync,lstatSync,readSync,closeSync,readFileSync,constants as FS} from 'node:fs';
 import {isAbsolute,normalize,dirname} from 'node:path';
 import {timingSafeEqual} from 'node:crypto';
 import {performance} from 'node:perf_hooks';
@@ -136,6 +136,46 @@ function readConfig(){
       allowedUids:(j&&Array.isArray(j.allowed_uids))?j.allowed_uids.filter(x=>Number.isInteger(x)&&x>=0):[]};
   }finally{try{closeSync(fd);}catch{}}
 }
+// onboarding: ONE Broker per state directory (its cwd, which also holds webhook-journal.jsonl) and per socket path.
+// Before this, a second start silently unlinked the first Broker's socket (and ready file): the first kept running,
+// unreachable but still holding the key and webhook URL and answering open connections with its old config, and
+// stopping it later deleted the NEW Broker's socket. Now: ./guard-broker.lock (pid + process start time, O_EXCL) and a
+// connect probe of the socket path; a second Broker refuses to start (exit 2, BROKER_ALREADY_RUNNING). A lock or socket
+// left by a dead Broker (kill -9, power loss) is reclaimed. Unknown / unreadable state refuses to start (fail closed).
+const LOCK_NAME='guard-broker.lock';
+function procStart(pid){try{const t=readFileSync('/proc/'+pid+'/stat','utf8');return t.slice(t.lastIndexOf(')')+2).split(' ')[19]??null;}catch{return null;}}
+function acquireLock(){
+  {let dfd;try{dfd=openSync('.',FS.O_RDONLY|FS.O_DIRECTORY);}catch(e){die(2,'BROKER_CONFIG_DIR: '+(e.code??'OPEN_FAILED'));}
+   try{const d=fstatSync(dfd);if(uid!==null&&d.uid!==uid)die(2,'BROKER_CONFIG_DIR: not owned by the Broker uid');
+     if(d.mode&0o077)die(2,'BROKER_CONFIG_DIR: group/other bits set');}finally{try{closeSync(dfd);}catch{}}}
+  for(let attempt=0;attempt<2;attempt++){
+    try{const fd=openSync(LOCK_NAME,FS.O_WRONLY|FS.O_CREAT|FS.O_EXCL|FS.O_NOFOLLOW,0o600);
+      try{writeSync(fd,process.pid+' '+(procStart(process.pid)??'?')+'\n');}finally{closeSync(fd);}
+      process.on('exit',()=>{try{if(readFileSync(LOCK_NAME,'utf8').startsWith(process.pid+' '))unlinkSync(LOCK_NAME);}catch{}});
+      return;}
+    catch(e){
+      if(e.code!=='EEXIST')die(2,'BROKER_LOCK: '+(e.code??'OPEN_FAILED'));
+      let txt='';try{txt=readFileSync(LOCK_NAME,'utf8');}catch(e2){if(e2.code==='ENOENT')continue;die(2,'BROKER_LOCK: '+(e2.code??'READ_FAILED'));}
+      const m=/^(\d{1,10}) (\S+)\n?$/.exec(txt);
+      if(!m)die(2,'BROKER_LOCK: ./'+LOCK_NAME+' is unreadable; remove it only if no Broker is running in this directory');
+      const opid=Number(m[1]);let alive=false;
+      try{process.kill(opid,0);alive=true;}catch(e3){alive=e3.code==='EPERM';}
+      if(alive&&(m[2]==='?'||procStart(opid)===m[2]))die(2,'BROKER_ALREADY_RUNNING: another Broker (pid '+opid+') holds ./'+LOCK_NAME+' in this state directory');
+      try{unlinkSync(LOCK_NAME);}catch(e4){if(e4.code!=='ENOENT')die(2,'BROKER_LOCK: '+(e4.code??'STALE_UNLINK_FAILED'));}   // dead owner: reclaim, then retry once
+    }}
+  die(2,'BROKER_LOCK: could not acquire ./'+LOCK_NAME);
+}
+// socket path: refuse a live listener or a non-socket; remove only a stale socket (nobody accepts connections on it)
+async function claimSocketPath(p){
+  let st;try{st=lstatSync(p);}catch(e){if(e.code==='ENOENT')return;die(2,'BROKER_SOCKET: '+(e.code??'LSTAT_FAILED'));}
+  if(!st.isSocket())die(2,'BROKER_SOCKET: '+p+' exists and is not a socket; refusing to remove it');
+  const r=await new Promise((res)=>{const c=netConnect(p);const t=setTimeout(()=>{c.destroy();res('TIMEOUT');},1500);
+    c.on('connect',()=>{clearTimeout(t);c.destroy();res('LIVE');});c.on('error',(e)=>{clearTimeout(t);res(e.code??'ERROR');});});
+  if(r==='LIVE'||r==='TIMEOUT')die(2,'BROKER_ALREADY_RUNNING: a Broker is already listening on '+p+(r==='TIMEOUT'?' (it did not answer a connect within 1.5 s; not removing its socket)':''));
+  if(r!=='ECONNREFUSED')die(2,'BROKER_SOCKET: existing socket not reclaimable ('+r+')');
+  try{unlinkSync(p);}catch(e){if(e.code!=='ENOENT')die(2,'BROKER_SOCKET: '+(e.code??'STALE_UNLINK_FAILED'));}
+}
+acquireLock();   // before the ready file is touched: a refused second Broker must not erase the first one's ready file
 // r52: the ready file is removed before anything else, so a stale one never signals this start
 const READY_FILE=(()=>{const f=values['ready-file'];if(f===undefined)return null;
   if(typeof f!=='string'||!isAbsolute(f)||normalize(f)!==f)die(2,'BROKER_READY_FILE: need an absolute path');
@@ -223,7 +263,7 @@ let WEBHOOK=null;
 if(WEBHOOK_CFG){WEBHOOK=createWebhookService(WEBHOOK_CFG,{hmac:EVK.hmac,journalFile:pjoin(process.cwd(),'webhook-journal.jsonl')});
   const h=WEBHOOK.health();if(!h.ready)die(2,'BROKER_WEBHOOK: '+h.refusal);}
 
-if(existsSync(sockPath))try{unlinkSync(sockPath);}catch{}
+await claimSocketPath(sockPath);
 const server=createServer({allowHalfOpen:true},(c)=>{   // r54: half-open so lines held for the peer uid are still answered after the peer's end()
   c.setEncoding('utf8');
   c.on('error',()=>{});   // r43: a peer reset (e.g. after COMPARE_BUDGET) must not end the Broker process

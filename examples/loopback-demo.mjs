@@ -14,10 +14,17 @@ import {fileURLToPath} from 'node:url';
 import {randomBytes} from 'node:crypto';
 const ROOT=resolve(dirname(fileURLToPath(import.meta.url)),'..');
 const wi=process.argv.indexOf('--workdir');const W=resolve(wi>0?process.argv[wi+1]:'.guard-demo');
-if(existsSync(W)){console.error('refusing: '+W+' exists');process.exit(2);}
+// Preflight (onboarding): fail with a readable message instead of a 15 s timeout.
+if(typeof process.execve!=='function'){console.error('demo cannot run: the Broker needs process.execve (Node >= 22.15.0 or >= 23.11.0); this is '+process.version+'. Install a newer Node, then retry.');process.exit(2);}
+if(process.platform!=='linux'){console.error('demo cannot run: the Discord pack is Linux-only (SO_PEERCRED, /proc); this is '+process.platform+'. The Guard CLI quickstart in the README works on macOS/Windows.');process.exit(2);}
+if(existsSync(W)){console.error('refusing: '+W+' exists (left over from an interrupted run? remove it, or pass --workdir DIR with a path that does not exist yet)');process.exit(2);}
+// the Broker socket W/run/broker.sock must fit sockaddr_un.sun_path (107 bytes on Linux); a deep clone path used to end in a bare timeout
+{const sp=join(W,'run','broker.sock'),n=Buffer.byteLength(sp);if(n>107){console.error('demo cannot run: the Broker socket path would be '+n+' bytes (limit 107): '+sp+'\nPass a shorter, not-yet-existing directory, e.g.  node examples/loopback-demo.mjs --workdir "$HOME/gd"  (add --ssh for the signature variant).');process.exit(2);}}
 const SSH=process.argv.includes('--ssh');const sleep=(ms)=>new Promise(r=>setTimeout(r,ms));const kids=[];let rc=1;
 const waitFor=async(f,ms=15000)=>{const t=Date.now();while(!existsSync(f)){if(Date.now()-t>ms)throw Error('timeout waiting for '+f);await sleep(20);}};
 const stopAll=async()=>{for(const k of kids)try{k.kill('SIGTERM');}catch{}await sleep(300);rmSync(W,{recursive:true,force:true});};
+// Ctrl-C / kill: stop the Broker and mock receiver and remove W, so the next run is not blocked by "refusing: ... exists"
+let stopping=false;for(const sig of ['SIGINT','SIGTERM','SIGHUP'])process.on(sig,async()=>{if(stopping)return;stopping=true;console.error('\ninterrupted; cleaning up');await stopAll();process.exit(130);});
 try{
   for(const d of ['',  'broker','broker/bin','run','mock'])mkdirSync(join(W,d),{recursive:true,mode:0o700});
   for(const d of ['', 'broker','broker/bin','run','mock'])chmodSync(join(W,d),0o700);
@@ -25,7 +32,7 @@ try{
   writeFileSync(join(B,'evidence-hmac.key'),randomBytes(32),{mode:0o600});               // throwaway key K (32 bytes, 0600)
   for(const [o,args] of [['libset-nondumpable.so',['-shared','-fPIC']],['broker-peercred',['-O2']]]){
     const src=join(ROOT,'src',o==='broker-peercred'?'broker-peercred.c':'set-nondumpable.c');
-    const r=spawnSync('cc',[...args,'-o',join(B,'bin',o),src],{encoding:'utf8'});if(r.status!==0)throw Error('cc failed: '+r.stderr);chmodSync(join(B,'bin',o),0o755);}
+    const r=spawnSync('cc',[...args,'-o',join(B,'bin',o),src],{encoding:'utf8'});if(r.status!==0)throw Error('cc failed: '+(r.error?r.error.code==='ENOENT'?'no C compiler named "cc" on PATH (install gcc or clang)':r.error.message:r.stderr));chmodSync(join(B,'bin',o),0o755);}
   const mock=spawn(process.execPath,[join(ROOT,'tools/discord-mock-receiver.mjs'),'--log',join(W,'mock/receiver.jsonl'),'--ready-file',join(W,'mock/ready.json')],{stdio:'ignore'});kids.push(mock);
   await waitFor(join(W,'mock/ready.json'));const {port}=JSON.parse(readFileSync(join(W,'mock/ready.json'),'utf8'));
   writeFileSync(join(B,'webhook-url'),`http://127.0.0.1:${port}/api/webhooks/1234567890123456789/dummy-${randomBytes(12).toString('hex')}\n`,{mode:0o600});
@@ -53,6 +60,7 @@ try{
       let out='';const c=spawn(process.execPath,[join(ROOT,'examples/discord-agent-ssh.mjs')],{env:{...env,APPROVE_DIR:AD,ALLOWED_SIGNERS:join(A,'allowed_signers'),KRL:join(A,'krl'),SIG_DIR:AD},stdio:['ignore','pipe','pipe']});
       kids.push(c);c.stdout.on('data',d=>out+=d);c.stderr.on('data',d=>out+=d);const exited=new Promise(r=>c.on('exit',r));
       await waitFor(join(AD,'stmt.txt'));
+      const pyv=spawnSync('python3',['--version'],{encoding:'utf8'});if(pyv.error)throw Error('python3 not found on PATH (needed by --ssh for tools/immune-approve.py)');
       const o=spawnSync('python3',[join(ROOT,'tools/immune-approve.py'),'sign',join(AD,'stmt.txt'),'--key',key,'--ns','immune-guard-test-v1','--record',join(A,'screens')],
         {input:'discord:trial\n',env:{PATH:process.env.PATH,PYTHONIOENCODING:'utf-8'},encoding:'utf8'});
       const recs=spawnSync('ls',[join(A,'screens')],{encoding:'utf8'}).stdout.trim().split('\n').filter(Boolean);
@@ -73,6 +81,8 @@ try{
   if(SSH){const b=await phase('enforce');console.log(`\nssh enforce phase ${b?'PASS':'FAIL'}`);rc=b?0:1;}
   else{const a=await phase('observe'),b=await phase('enforce');
   console.log(`\nobserve phase ${a?'PASS':'FAIL'}; enforce phase ${b?'PASS':'FAIL'}`);rc=a&&b?0:1;}
-}catch(e){console.error('demo failed: '+e.message);}
+}catch(e){console.error('demo failed: '+e.message+(e.code==='EACCES'?'\n(this directory is not writable: pass --workdir DIR with a writable path that does not exist yet)':''));
+  // the Broker's own error code (never a URL or key) is the usual reason for "timeout waiting for ...broker.ready": show it before W is removed
+  try{const t=readFileSync(join(W,'broker','stderr.txt'),'utf8').trim();if(t)console.error('Broker stderr: '+t.slice(0,800));}catch{}}
 await stopAll();process.exit(rc);
 function openErr(p){return openSync(p,'w',0o600);}

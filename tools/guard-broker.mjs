@@ -105,9 +105,11 @@ function nonDumpable(){
 }
 if(!(coreZero()&&nonDumpable())){
   if(process.env[REEXEC_ENV]==='1')die(2,'BROKER_DUMPABLE: still dumpable or RLIMIT_CORE not 0 after the preload');
+  // onboarding: process.execve exists from Node v22.15.0 / v23.11.0; on older Node the re-exec below used to fail with a bare "re-exec failed"
+  if(typeof process.execve!=='function')die(2,'BROKER_NODE_TOO_OLD: this Broker needs process.execve (Node >= 22.15.0 or >= 23.11.0); running '+process.version+'. Upgrade Node, or start the Broker already non-dumpable with the preload');
   const so=values.preload;
   if(typeof so!=='string'||!so)die(2,'BROKER_DUMPABLE: RLIMIT_CORE must be 0 and the process non-dumpable; pass --preload /abs/libset-nondumpable.so (or start with it preloaded)');
-  if(!isAbsolute(so)||normalize(so)!==so)die(2,'BROKER_PRELOAD: need an absolute path');
+  if(!isAbsolute(so)||normalize(so)!==so)die(2,'BROKER_PRELOAD: need an absolute path (normalised: no ".." or "//")');
   {let st;try{st=lstatSync(so);}catch(e){die(2,'BROKER_PRELOAD: '+(e.code??'MISSING'));}
     if(st.isSymbolicLink()||!st.isFile())die(2,'BROKER_PRELOAD: not a regular file');
     if(uid!==null&&st.uid!==uid&&st.uid!==0)die(2,'BROKER_PRELOAD: not owned by the Broker uid or root');
@@ -158,7 +160,10 @@ const sockPath=values.socket;
 if(typeof keyPath!=='string'||!keyPath||!isAbsolute(keyPath)||normalize(keyPath)!==keyPath)
   die(2,'BROKER_KEY_PATH: guard-broker.json must name an absolute evidence_key_path; a key value is not accepted');
 if(typeof sockPath!=='string'||!sockPath||!isAbsolute(sockPath)||normalize(sockPath)!==sockPath)
-  die(2,'BROKER_SOCKET: need an absolute --socket path');
+  die(2,'BROKER_SOCKET: need an absolute --socket path (normalised: no ".." or "//")');
+// onboarding: a Unix socket path must fit sockaddr_un.sun_path (107 bytes + NUL on Linux). Longer paths used to end in an unhandled
+// `listen EINVAL` stack trace; refuse up front with a code instead (same exit code, still before any config or key is read).
+if(Buffer.byteLength(sockPath)>107)die(2,'BROKER_SOCKET: path too long ('+Buffer.byteLength(sockPath)+' bytes; the Unix-socket limit is 107). Use a shorter --socket path');
 // refuse obviously-wrong argv (a 64-hex "path" used as a value)
 if(/^[0-9a-fA-F]{64}$/.test(keyPath))die(2,'BROKER_KEY_PATH: a key value is not accepted');
 // r43: socket mode and socket directory are checked before the key is read

@@ -1,4 +1,4 @@
-// Entry-point snapshot of agent-supplied arguments (REVIEW C1). Each value is read exactly once into a fresh,
+// Entry-point snapshot of agent-supplied arguments. Each value is read exactly once into a fresh,
 // deep-frozen plain-JSON copy; accessors, class instances, functions, symbols, cycles and oversize input are refused.
 // The guard never touches the caller's object again, so nothing the agent mutates later is reachable at execution.
 const MAX_DEPTH=8, MAX_BYTES=256*1024, MAX_KEYS=256;

@@ -1,4 +1,4 @@
-// Sessions (DA §1-3): issued by the trusted side per environment start. Agents never name sessions (T-L7).
+// Sessions: issued by the trusted side per environment start. Agents never name sessions (T-L7).
 // S = join of everything absorbed; never decreases. After a crash, sessions are not resumed: S starts at
 // join(floor, LABEL_DEFAULT) (R12, T-L5).
 import {randomBytes} from 'node:crypto';

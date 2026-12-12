@@ -6,7 +6,7 @@ import {mkdtempSync,rmSync,existsSync,writeFileSync,readFileSync,mkdirSync,chmod
 import {createConnection} from 'node:net';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
-import {ROOT,sleep,startMock,brokerDir,startBroker} from './rig.mjs';
+import {ROOT,sleep,startMock,brokerDir,startBroker,enableActuate} from './rig.mjs';
 const base=mkdtempSync(join(process.env.TMPDIR||tmpdir(),'gl-'));
 const kids=[];test.after(()=>{for(const k of kids)try{k.kill('SIGKILL');}catch{}rmSync(base,{recursive:true,force:true});});
 const runDir=()=>{const d=mkdtempSync(join(base,'run-'));chmodSync(d,0o700);return d;};
@@ -59,8 +59,8 @@ test('a --socket path that is a regular file is never removed',async()=>{
 });
 test('webhook 404: DENY stays reasons:[SINK_FAILED] and gains detail WEBHOOK_GONE; no URL, token or host leaks',async()=>{
   const m=await startMock(base,[{status:404}]);kids.push({kill:m.stop});const d=brokerDir(base,{port:m.port}),r=runDir(),sock=join(r,'b.sock');
-  const a=await startBroker(base,d,sock,join(r,'b.ready'));kids.push(a.child);
-  const s=spawnSync(process.execPath,[join(ROOT,'examples/discord-agent-sample.mjs'),'enforce'],{encoding:'utf8',env:{...process.env,IMMUNE_GUARD_EVIDENCE_BROKER_SOCKET:sock},timeout:30000});
+  const act=enableActuate(d,{base});const a=await startBroker(base,d,sock,join(r,'b.ready'));kids.push(a.child);
+  const s=spawnSync(process.execPath,[join(ROOT,'examples/discord-agent-sample.mjs'),'enforce'],{encoding:'utf8',env:{...process.env,IMMUNE_GUARD_EVIDENCE_BROKER_SOCKET:sock,...act.env},timeout:30000});
   const line=s.stdout.split('\n').map((x)=>{try{return JSON.parse(x);}catch{return null;}}).find((j)=>j&&j.state==='3-executed');
   assert.ok(line,s.stdout+s.stderr);
   assert.equal(line.decision,'DENY');assert.deepEqual(line.reasons,['SINK_FAILED']);assert.equal(line.detail,'WEBHOOK_GONE');
@@ -70,8 +70,8 @@ test('webhook 404: DENY stays reasons:[SINK_FAILED] and gains detail WEBHOOK_GON
 });
 test('a normal send is unchanged: no detail field, EXECUTED',async()=>{
   const m=await startMock(base);kids.push({kill:m.stop});const d=brokerDir(base,{port:m.port}),r=runDir(),sock=join(r,'b.sock');
-  const a=await startBroker(base,d,sock,join(r,'b.ready'));kids.push(a.child);
-  const s=spawnSync(process.execPath,[join(ROOT,'examples/discord-agent-sample.mjs'),'enforce'],{encoding:'utf8',env:{...process.env,IMMUNE_GUARD_EVIDENCE_BROKER_SOCKET:sock},timeout:30000});
+  const act=enableActuate(d,{base});const a=await startBroker(base,d,sock,join(r,'b.ready'));kids.push(a.child);
+  const s=spawnSync(process.execPath,[join(ROOT,'examples/discord-agent-sample.mjs'),'enforce'],{encoding:'utf8',env:{...process.env,IMMUNE_GUARD_EVIDENCE_BROKER_SOCKET:sock,...act.env},timeout:30000});
   assert.equal(s.status,0,s.stdout+s.stderr);assert.ok(!/"detail"/.test(s.stdout));assert.match(s.stdout,/"decision":"EXECUTED"/);
   a.child.kill('SIGTERM');await a.exited;
 });

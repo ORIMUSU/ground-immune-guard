@@ -1,6 +1,8 @@
 {
   "evidence_key_path": "/home/owner/.guard-broker/evidence-hmac.key",
-  "allowed_uids": [1001],
+  "allowed_uids": [
+    1001
+  ],
   "webhook": {
     "dest_id": "discord:trial",
     "url_path": "/home/owner/.guard-broker/webhook-url",
@@ -8,5 +10,21 @@
     "observe_until": "2026-12-11T09:00:00+09:00",
     "trial_expires_at": "2026-12-18T09:00:00+09:00",
     "test_loopback_only": false
+  },
+  "delegations_path": "/home/owner/.guard-broker/delegations.json",
+  "logged_push_uids": [],
+  "agents": {
+    "agent:a1": [
+      1001
+    ]
+  },
+  "actuators": {
+    "discord.post": {}
+  },
+  "approval": {
+    "mode": "test",
+    "allowed_signers": "/srv/guard-run/approver/allowed_signers",
+    "krl": "/srv/guard-run/approver/krl",
+    "sig_dir": "/home/owner/.guard-broker/sig"
   }
 }

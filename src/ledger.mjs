@@ -1,4 +1,4 @@
-// Per-session exfiltration ledger (r5 fix 2, ATLAS 11/22 13:09 relaying founder 「頼む」).
+// Per-session exfiltration ledger.
 // Purpose: fragments of confidential content that leave to EXTERNAL destinations in separate requests (split across
 // recipients and/or across calls) are judged as a whole. Deterministic: no randomness, no clock other than the
 // guard's injected monotonic clock (TTL only), insertion-ordered maps.

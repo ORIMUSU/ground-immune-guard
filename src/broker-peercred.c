@@ -1,4 +1,4 @@
-/* r49 peercred helper (ATLAS 11/29 19:27): print the SO_PEERCRED uid of the socket inherited as fd 3.
+/* peercred helper: print the SO_PEERCRED uid of the socket inherited as fd 3.
  * Stand-alone executable (like src/set-nondumpable.c): no Node native addon, no npm package, no privilege.
  * The Broker passes the ACCEPTED connection's fd as fd 3; getsockopt(SO_PEERCRED) returns the peer's
  * credentials captured by the kernel at connect() time (race-free, not spoofable short of CAP_SETUID).

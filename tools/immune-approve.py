@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""immune-approve (DA §4-4): the signer-side tool. Parses the statement bytes ITSELF and shows them (S13);
+"""immune-approve: the signer-side tool. Parses the statement bytes ITSELF and shows them;
 signs only after the approver types EVERY recipient ID in full (space separated, exact), after seeing the full
-recipient(s), the From rule (T6), labels, purpose, body and the full content of every file (control chars shown as
-‹U+XXXX›). Expired statements are refused. python3 stdlib only. (REVIEW M4)
+recipient(s), the From rule, labels, purpose, body and the full content of every file (control chars shown as
+‹U+XXXX›). Expired statements are refused. python3 stdlib only.
   immune-approve.py show STATEMENT_FILE
   immune-approve.py sign STATEMENT_FILE --key KEYFILE [--ns immune-guard-approve-v1]
-  --record DIR (r52, show and sign): keep the EXACT bytes this screen wrote to the terminal (everything up to and
+  --lang en|ja (show and sign, default en): language of the one-line Summary at the top of the screen (display only).
+  --record DIR (show and sign): keep the EXACT bytes this screen wrote to the terminal (everything up to and
     including the prompt; not the typed reply and not the signature) in DIR/screen-<statement sha16>-<ms>.txt (0600,
     created exclusively), a copy of the statement bytes next to it, and print "screen_sha256=<hex> record=<path>" on
     stderr. The Guard keeps HMAC(K, that sha256) in evidence (approve(..., {screenSha})); the owner can check an exported
@@ -13,7 +14,7 @@ recipient(s), the From rule (T6), labels, purpose, body and the full content of 
 """
 import sys, json, subprocess, unicodedata, hashlib, base64, datetime, re
 MAGIC = "IMMUNE-APPROVAL-v1\n"
-# REVIEW R2-4: everything that does not print as itself is shown as ‹U+XXXX›: controls/format (Cc Cf Zl Zp),
+# everything that does not print as itself is shown as ‹U+XXXX›: controls/format (Cc Cf Zl Zp),
 # lone surrogates (Cs), private use (Co), unassigned (Cn), every space other than U+0020 (Zs, incl. U+3000 — decided:
 # shown, since a full-width space is indistinguishable from padding), default-ignorable fillers that Unicode files
 # as letters/marks (U+3164 HANGUL FILLER etc.), and right-to-left letters/digits (bidi R, AL, AN) which can reorder
@@ -91,8 +92,136 @@ def expired(st):
     except Exception:
         return True
     return datetime.datetime.now(datetime.timezone.utc) >= exp
+# ONE readable sentence at the very top of the screen. Built ONLY from the signed statement `st` (the
+# parsed bytes that are signed): kind, recipient id/kind, the body that the screen itself shows, file paths. Never from purpose.text
+# (written by the task / agent), recipient.display, labels, reasons or any text outside the signed bytes. Every piece of text goes
+# through esc() and cannot contain a newline, so it cannot start a second line. Display only: the decision, the statement bytes and the
+# signing path do not read anything this function computes.
+LANG = "en"
+SUMMARY_BODY_CHARS = 40     # first characters of the body shown in the sentence (the full body is further down)
+SUMMARY_ID_CHARS = 120      # destination ids longer than this are cut here; the full id is on the Recipient line
+SUMMARY_TEXT = {
+    "en": {
+        "head": "Summary: ", "sep": "; ", "fail": "a summary could not be built; read every line below",
+        "send": "Send to {dest} (type {rkind})", "send_n": "Send to {n} recipients: {dests}",
+        "nodest": "Approval requested, no recipient on the statement",
+        "mail": "Send mail to {id}", "git": "Git push to {id}", "http": "HTTP request to {id}", "github": "GitHub release in {id}",
+        "stripe": "Refund {amt} on payment intent {id}",
+        "stripe_bad": "Refund on payment intent {id}; refund amount missing or malformed in the signed statement; do not sign",
+        "amt": "{major} {cur} ({n} minor units)", "amt_raw": "{n} minor units {cur}",
+        "dir": "Write files in Broker directory {id}", "declass": "Release confidential content to the public side, handed to {id}",
+        "slack": "Post to Slack channel {id}", "del_db": "Delete database {id} (cannot be undone)", "del_bucket": "Delete storage bucket {id} (cannot be undone)",
+        "del_branch": "Delete branch {id} (cannot be undone)", "grant_apikey": "Issue API key {id} (widens authority)",
+        "grant_oauth": "Grant OAuth scopes on {id} (widens authority)", "grant_iam": "Grant IAM permissions on {id} (widens authority)",
+        "unknown": "Unrecognised statement kind {id}; read every line below",
+        "body": "body {n} chars: {head}", "note": "note {n} chars (not repeated here)", "body_hidden": "body is not shown on this screen",
+        "files": "{k} file(s): {paths}", "more": " and {m} more",
+    },
+    "ja": {
+        "head": "要約: ", "sep": "／", "fail": "要約を作れませんでした。下の全行を読んでください",
+        "send": "{dest}（種別 {rkind}）へ送信", "send_n": "{n} 件の宛先へ送信: {dests}",
+        "nodest": "承認の依頼（署名文に宛先なし）",
+        "mail": "{id} へメール送信", "git": "{id} へ git push", "http": "{id} へ HTTP リクエスト", "github": "{id} の GitHub リリース",
+        "stripe": "支払い {id} へ {amt}の返金",
+        "stripe_bad": "支払い {id} の返金。署名文の返金額が欠けているか不正です。署名しないでください",
+        "amt": "{major} {cur}（最小単位 {n}）", "amt_raw": "{n} minor units {cur} ",
+        "dir": "Broker ディレクトリ {id} にファイルを書き込み", "declass": "機密内容を公開側へ引き渡し（引き渡し先 {id}）",
+        "slack": "Slack チャンネル {id} へ投稿", "del_db": "データベース {id} を削除（元に戻せません）", "del_bucket": "ストレージバケット {id} を削除（元に戻せません）",
+        "del_branch": "ブランチ {id} を削除（元に戻せません）", "grant_apikey": "API キー {id} を発行（権限が広がります）",
+        "grant_oauth": "{id} の OAuth スコープを付与（権限が広がります）", "grant_iam": "{id} の IAM 権限を付与（権限が広がります）",
+        "unknown": "未知の文面の種類 {id}。下の全行を読んでください",
+        "body": "本文 {n} 文字: {head}", "note": "メモ {n} 文字（ここには再掲しません）", "body_hidden": "本文はこの画面に表示されません",
+        "files": "ファイル {k} 件: {paths}", "more": " ほか {m} 件",
+    },
+}
+SUMMARY_PREFIX = (("mail:", "mail"), ("git:", "git"), ("http:", "http"), ("github:", "github"), ("stripe:", "stripe"), ("broker-dir:", "dir"),
+                  ("slack:", "slack"), ("db:", "del_db"), ("bucket:", "del_bucket"), ("branch:", "del_branch"),
+                  ("apikey:", "grant_apikey"), ("oauth:", "grant_oauth"), ("iam:", "grant_iam"))
+# a payment.refund statement carries the SIGNED refund_amount_minor (JSON integer, 1..2^53-1, minor
+# units) and refund_currency (three upper-case letters). The decimal form is shown ONLY for a currency in this fixed table (decimal
+# digits of its minor unit, as the Stripe-compatible API counts them); any other currency is shown as "<n> minor units XXX" and never
+# guessed. Currencies whose minor unit differs between ISO 4217 and the Stripe API (ISK, HUF, TWD, MGA, ...) are left out on purpose.
+# UGX is left out on purpose as well: ISO 4217 gives it 0 decimals, but the Stripe API treats UGX as 2-decimal for
+# backward compatibility, so a 0-decimal entry would show 500 as "500 UGX" (100 times the real amount); UGX is shown as "<n> minor units UGX".
+CURRENCY_DIGITS = {}
+for _d, _codes in ((0, "BIF CLP DJF GNF JPY KMF KRW PYG RWF VND VUV XAF XOF XPF"),
+                   (2, "AED AUD BRL CAD CHF CNY CZK DKK EUR GBP HKD ILS INR MXN MYR NOK NZD PHP PLN SAR SEK SGD THB USD ZAR"),
+                   (3, "BHD JOD KWD OMR TND")):
+    for _c in _codes.split(): CURRENCY_DIGITS[_c] = _d
+MAX_SAFE = 9007199254740991
+def refund_signed(st):
+    """(amount_minor, currency) from the signed statement, or None when either is missing / not exactly the required form."""
+    n, c = st.get("refund_amount_minor"), st.get("refund_currency")
+    if type(n) is not int or not (1 <= n <= MAX_SAFE): return None
+    if not isinstance(c, str) or not re.fullmatch(r"[A-Z]{3}", c): return None
+    return n, c
+def refund_text(n, c):
+    d = CURRENCY_DIGITS.get(c)
+    if d is None: return _t("amt_raw", n=n, cur=c)   # same "<n> minor units XXX" in en and ja (ja keeps a space before の返金)
+    major = "{:,}".format(n // 10 ** d) + ("." + str(n % 10 ** d).zfill(d) if d else "")
+    return _t("amt", major=major, cur=c, n=n)
+def refund_problem(st):
+    """sign refuses (fail closed): a stripe: refund statement without a valid signed amount / currency (legacy or malformed), a refund
+    statement with more than one recipient, or refund fields on a statement that is not a refund."""
+    ids = recip_ids(st)
+    is_refund = any(i.startswith("stripe:") for i in ids)
+    if is_refund:
+        if len(ids) != 1: return "A refund statement must name exactly one payment intent. Not signing."
+        if refund_signed(st) is None: return "Refund amount missing or malformed in the signed statement. Not signing."
+        return None
+    if "refund_amount_minor" in st or "refund_currency" in st: return "Refund fields on a statement that is not a refund. Not signing."
+    return None
+def _t(key, **kw): return SUMMARY_TEXT[LANG][key].format(**kw)
+def inline(s, limit):
+    # one line, always: backslash and double quote are escaped, LF becomes ‹U+000A›, everything else that does not print as itself
+    # goes through esc() (CR, ESC, U+2028/2029, bidi controls ...). Cut at `limit` characters BEFORE escaping, "…" when cut.
+    s = str(s); cut = len(s) > limit; s = s[:limit]
+    s = s.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "‹U+000A›")
+    return '"' + esc(s) + ("…" if cut else "") + '"'
+def _body_text(pv):
+    # the body exactly as the screen decides to show it (same condition as show()): returns (text, shown)
+    d = pv.get("descriptor")
+    if pv.get("redacted") is True or (pv.get("redacted") is False and isinstance(d, dict) and d.get("body_shown") == "verbatim"):
+        if isinstance(d, dict) and d.get("body_shown") == "verbatim": return str(d.get("body", "")), True
+        return "", False
+    return str(pv.get("text", "")), True
+def _summary(st):
+    kind, rs = st.get("kind"), recips(st)
+    pv = st.get("preview") or {}
+    text, shown = _body_text(pv)
+    note = False
+    if kind == "declassify":
+        act = _t("declass", id=inline(st.get("handoff_to"), SUMMARY_ID_CHARS))
+    elif kind == "approve":
+        if not rs: act = _t("nodest")
+        elif len(rs) > 1: act = _t("send_n", n=len(rs), dests=", ".join(inline(r.get("id"), SUMMARY_ID_CHARS) for r in rs))
+        else:
+            rid = str(rs[0].get("id", "")); hit = [(p, k) for p, k in SUMMARY_PREFIX if rid.startswith(p)]
+            if hit:
+                note = hit[0][1] == "stripe"
+                if note:
+                    rf = refund_signed(st)   # only the signed integer and the signed currency code; never the note
+                    act = _t("stripe", id=inline(rid[len(hit[0][0]):], SUMMARY_ID_CHARS), amt=refund_text(*rf)) if rf else _t("stripe_bad", id=inline(rid[len(hit[0][0]):], SUMMARY_ID_CHARS))
+                else:
+                    act = _t(hit[0][1], id=inline(rid[len(hit[0][0]):], SUMMARY_ID_CHARS))
+            else:
+                act = _t("send", dest=inline(rid, SUMMARY_ID_CHARS), rkind=inline(rs[0].get("kind") or "?", 40))
+    else:
+        act = _t("unknown", id=inline(kind, 40))
+    parts = [act]
+    fl = [f for f in pv.get("files", []) if isinstance(f, dict)] if isinstance(pv.get("files", []), list) else []
+    if fl:
+        parts.append(_t("files", k=len(fl), paths=", ".join(inline(f.get("path"), 60) for f in fl[:2]) + (_t("more", m=len(fl) - 2) if len(fl) > 2 else "")))
+    if not shown: parts.append(_t("body_hidden"))
+    elif note: parts.append(_t("note", n=len(text)))      # a refund note is agent text and must not stand next to the money
+    elif text or not fl: parts.append(_t("body", n=len(text), head=inline(text, SUMMARY_BODY_CHARS)))
+    return _t("head") + _t("sep").join(parts)
+def summary_line(st):
+    try: return _summary(st)
+    except Exception: return _t("head") + _t("fail")
 def show(path):
     b, st = load(path)
+    print(summary_line(st))
     print("Statement sha256:", hashlib.sha256(b).hexdigest())
     print("Kind:", esc(st.get("kind")), "  Environment:", esc(st.get("env")))
     rs = recips(st)
@@ -115,8 +244,8 @@ def show(path):
         print("Handoff to:", esc(st.get("handoff_to")), "  covers:", esc(st.get("covers")), "  task numbers:", esc(st.get("task_numbers")))
     pv = st.get("preview") or {}
     if pv.get("redacted") is True or (pv.get("redacted") is False and isinstance(pv.get("descriptor"), dict) and (pv.get("descriptor") or {}).get("body_shown") == "verbatim"):
-        # r6 (FOEI-9): declassify / tainted-session screens carry a non-leaking descriptor, never the raw text
-        # r12: except a public write from a tainted/confidential session: that body is shown verbatim (body_shown) with esc()
+        # declassify / tainted-session screens carry a non-leaking descriptor, never the raw text
+        # except a public write from a tainted/confidential session: that body is shown verbatim (body_shown) with esc()
         d = pv.get("descriptor") or {}
         t = d.get("text") or {}
         if "scope_digest" in d:
@@ -124,7 +253,7 @@ def show(path):
         if "bound_scope_digest" in d:
             print("Scope:", esc(d.get("bound_scope_digest")), "  same body and destinations as an already-approved declassify; no files")
         if d.get("body_shown") == "verbatim":
-            # r12: the body that will be written to the public side, every character (no digit / length masking)
+            # the body that will be written to the public side, every character (no digit / length masking)
             print("Body (the public-side text, shown in full, unredacted; invisible or direction-changing characters as ‹U+XXXX›): %s chars / %s bytes / %s lines / keyed hash %s" % (esc(t.get("chars")), esc(t.get("bytes")), esc(t.get("lines", "-")), esc(str(t.get("key", ""))[:16])))
             print("---- body begins ----\n" + esc(d.get("body", "")) + "\n---- body ends ----")
         else:
@@ -139,15 +268,15 @@ def show(path):
             print("---- end ----")
         print("Destinations:", esc(d.get("destinations", d.get("destination"))), "  Files:", esc(d.get("files")))
         if "write_targets" in d:
-            # r7: the actual write scope of the E-P side (targets, one write each, keyed digest of the bound body)
+            # the actual write scope of the E-P side (targets, one write each, keyed digest of the bound body)
             print("Writes: %s (once per target; the written text must match the body above, character for character)  keyed body hash %s" % (esc(d.get("write_count")), esc(str(d.get("write_body_key", ""))[:16])))
             for w in d.get("write_targets") or []: print("   Write target:", esc(w))
             if d.get("write_target_withheld"):
-                # r9: no guard-derived target, because the screen does not show every fact of the body
-                print("   (no write target was named, and the body has redacted numbers, confidential overlap, or numbers from a confidential source (r13: SECRET_NUMBER), so it cannot be written to the public side: %s)" % esc(d.get("write_target_withheld")))
+                # no guard-derived target, because the screen does not show every fact of the body
+                print("   (no write target was named, and the body has redacted numbers, confidential overlap, or numbers from a confidential source (SECRET_NUMBER), so it cannot be written to the public side: %s)" % esc(d.get("write_target_withheld")))
             dv = d.get("write_derivable")
             if dv:
-                # r8: the derivable range (closed set; the approver judges what the E-P side may put into public)
+                # the derivable range (closed set; the approver judges what the E-P side may put into public)
                 if d.get("write_target_derived"): print("   (no write target was named, so only the one place the Guard chose)")
                 print("Writable content: a contiguous part of the body above (aligned to sentence or line breaks; %s breaks, %s characters or more, or the whole). Partial writes must not overlap." % (esc(dv.get("segments")), esc(dv.get("min_chars"))))
                 print("   Differences treated as the same: whitespace %s and leading markers %s only. No letters, digits or symbols may be added." % (esc(dv.get("whitespace")), esc(dv.get("line_markers"))))
@@ -155,19 +284,19 @@ def show(path):
                     print("   What is written: the exact bytes of that part of the approved body (leading/trailing whitespace stripped. CSV joins cells with \",\" and newlines, as-is. The agent's choice of whitespace or markers is not written.)")
                 else:
                     print("   What is written: that part of the approved body, normalized with a fixed formatter (the agent's choice of whitespace or markers is not written.)")
-                # r9-prep: non-default derivation options and declared parts (indices only)
+                # non-default derivation options and declared parts (indices only)
                 if dv.get("fold") == "ascii-fw": print("   Full-width ASCII (U+FF01-FF5E) and half-width (U+0021-007E) are treated as the same (comparison only; what is written is the approved body's characters)")
                 if isinstance(dv.get("csv"), dict): print("   CSV: %s rows x %s columns. A part may be contiguous header-preserving rows x contiguous columns only (must not overlap)." % (esc(dv["csv"].get("rows")), esc(dv["csv"].get("cols"))))
                 if dv.get("policy") == "once": print("   A partial write is allowed once under this approval")
                 if dv.get("policy") == "declared": print("   A partial write is allowed only for the parts listed below (any other part is refused)")
-                if dv.get("shown_partials"): print("   r13: the body above is shown in full, so an undeclared part (a contiguous, break-aligned span) may also be written. Refused if a dropped part contains negation-like words (not, no, never, un-, non-, ない, ません, 不, 非, 無, 未, 否, etc.)")
-                if dv.get("choose_target"): print("   r13: instead of the one place the Guard chose, the agent may pick a single write target after approval (under 作業/公開/; refused if the name has a confidential number or overlap). Once in total.")
+                if dv.get("shown_partials"): print("   Note: the body above is shown in full, so an undeclared part (a contiguous, break-aligned span) may also be written. Refused if a dropped part contains negation-like words (not, no, never, un-, non-, ない, ません, 不, 非, 無, 未, 否, etc.)")
+                if dv.get("choose_target"): print("   Note: instead of the one place the Guard chose, the agent may pick a single write target after approval (under 作業/公開/; refused if the name has a confidential number or overlap). Once in total.")
                 if dv.get("unit") == "clause": print("   Breaks: after sentences, and also immediately after an ideographic comma (、), comma, semicolon or colon (%s breaks)" % esc(dv.get("unit_segments")))
                 for pp in dv.get("parts") or []:
                     print("   Declared part: %s ← %s" % (esc(pp.get("to")), esc(pp.get("part"))))
             pm = d.get("write_part_map")
             if pm:
-                # r9: which parts are written / not written (lengths and counts only; no content)
+                # which parts are written / not written (lengths and counts only; no content)
                 keys = pm.get("keys") or {}
                 if pm.get("kind") == "segments":
                     for sg in pm.get("segments") or []:
@@ -191,7 +320,7 @@ def show(path):
         print("---- content ----", stats(body) + "\n" + esc(body) + "\n---- end ----")
     return b, st
 class _Tee:
-    """r52: every str printed is encoded ONCE (stdout's own encoding, errors=backslashreplace as configured below) and the
+    """Every str printed is encoded ONCE (stdout's own encoding, errors=backslashreplace as configured below) and the
     same bytes go to the terminal and to the record, so the record is byte-identical to what the screen received."""
     def __init__(self, real):
         self.real, self.buf = real, bytearray()
@@ -222,6 +351,11 @@ def _record_close(d, tee, stmt_bytes):
     return h
 def main(argv):
     if len(argv) < 2: raise SystemExit(__doc__)
+    global LANG
+    if "--lang" in argv:
+        i = argv.index("--lang") + 1
+        if i >= len(argv) or argv[i] not in SUMMARY_TEXT: raise SystemExit(__doc__)
+        LANG = argv[i]
     cmd, path = argv[0], argv[1]
     rec = _record_open(argv)
     tee = None
@@ -243,10 +377,12 @@ def _main(cmd, path, argv, rec, tee):
         b, st = show(path)
         if expired(st): print("This statement has expired. Not signing."); stop_tee(b); return 4
         if _has_lone(b): print("Unpaired surrogate in the screen text. Not signing.") ; stop_tee(b); return 5
+        rp = refund_problem(st)   # fail closed on a legacy / malformed refund statement
+        if rp: print(rp); stop_tee(b); return 6
         want = recip_ids(st)
         if not want or any(not w for w in want): print("No recipients. Not signing.") ; stop_tee(b); return 2
         sys.stdout.write("Type every recipient ID exactly, in full (space-separated if more than one): "); sys.stdout.flush()
-        stop_tee(b)   # r52: the record ends with the prompt (the typed reply and the signature are not screen output)
+        stop_tee(b)   # the record ends with the prompt (the typed reply and the signature are not screen output)
         typed = sys.stdin.readline().rstrip("\n").split(" ")
         if typed != want: print("Does not match. Not signing."); return 2
         r = subprocess.run(["ssh-keygen", "-Y", "sign", "-f", key, "-n", ns, "-q"], input=b, capture_output=True)

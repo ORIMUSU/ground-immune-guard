@@ -1,0 +1,15 @@
+{
+  "api_base": "http://127.0.0.1:8086",
+  "token_path": "/var/lib/guard-broker/secrets/deletion-api-token",
+  "resources": {
+    "db:staging-sessions": {
+      "max_count": 10000
+    },
+    "bucket:old-exports": {
+      "max_count": 500
+    },
+    "branch:feature-x": {
+      "max_count": 1
+    }
+  }
+}

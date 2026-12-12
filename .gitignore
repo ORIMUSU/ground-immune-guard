@@ -4,7 +4,6 @@ shadow/
 blocking/
 .guard-*/
 .DS_Store
-package.json
 package-lock.json
 guard-try/
 .build/
@@ -13,3 +12,4 @@ guard-try/
 # local secrets / editor
 .env
 *.pem
+.tmp-run/

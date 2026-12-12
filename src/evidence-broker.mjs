@@ -1,11 +1,11 @@
-// r44 brokerhmac (ATLAS 11/29 16:47, tightening): the Guard process no longer holds the evidence key K.
+// brokerhmac: the Guard process no longer holds the evidence key K.
 // Every HMAC(K, ·) the Guard writes to evidence is computed by the Broker (tools/guard-broker.mjs, started with
 // --serve-guard) and fetched over its Unix socket with a SYNCHRONOUS call: a worker thread owns the socket, the Guard's
 // thread posts the request and blocks on Atomics.wait until the answer (or the timeout).
 // Same interface as loadEvidenceKey(): {id, hmac(raw, domain)} — same key_id derivation and the same HMAC bytes, computed
 // in the Broker by the same loadEvidenceKey() closure. Fail closed:
 //   - no socket path, a relative path, no answer to health at createGuard -> startup refused (EVIDENCE_BROKER_UNAVAILABLE)
-//     (r50c4: after at most FIRST_CONTACT_RECONNECTS bounded, recorded reconnects for fast first-contact failures only);
+//
 //   - any later timeout / socket error / bad answer -> this client is dead for the rest of the process (no reconnect, no
 //     local fallback, no unkeyed value): every hmac() throws EVIDENCE_BROKER_UNAVAILABLE and alive() is false, so the
 //     Guard denies and its sinks refuse to deliver.
@@ -19,7 +19,7 @@ const fail=(code)=>{const e=Error(code);e.code=code;return e;};
 const WORKER=new URL('./evidence-broker-worker.mjs',import.meta.url);
 const clients=new Map();   // socket path -> transport (one connection per process and socket; shared by every Guard on it)
 
-// r50c4 firstcontact: wait for the answer to request `id`. The worker posts the answer, THEN stores its id in the flag, THEN
+// firstcontact: wait for the answer to request `id`. The worker posts the answer, THEN stores its id in the flag, THEN
 // notifies. Return only when the flag holds this id (or -1 = an answer without a usable id) and read the port then; a wake
 // for anything else (a late notify of the previous answer, a stale value) waits again. Same deadline as before: one
 // timeoutMs from the call, then 'timed-out' (timeout behaviour unchanged).
@@ -55,13 +55,13 @@ function transport(sock){
   t.close=()=>{t.dead=true;try{w.terminate().catch(()=>{});}catch{}};
   return t;
 }
-// r50c4 firstcontact backstop (ATLAS 11/30 19:38): ONLY the first contact of a connectEvidenceBroker() call (= before the
+// firstcontact backstop: ONLY the first contact of a connectEvidenceBroker() call (= before the
 // Guard exists: health + one keyed probe) may reconnect, at most FIRST_CONTACT_RECONNECTS times, waiting
 // FIRST_CONTACT_WAIT_MS[i] before reconnect i+1, each time on a NEW connection (new worker, new socket, the Broker
 // re-checks the peer). Retried causes: a fast transport failure (down / no-reply / id-mismatch / dead) and a keyed probe
 // refused PEER_UID_UNKNOWN (the Broker could not read the peer uid for that connection). NOT retried: a timeout (timeout
 // behaviour unchanged), a bad health answer, PEER_NOT_ALLOWED or any other refusal. After the bound: the same
-// EVIDENCE_BROKER_UNAVAILABLE as r50c3 (startup refused). Every reconnect is returned in firstContact.reconnects and the
+// EVIDENCE_BROKER_UNAVAILABLE as (startup refused). Every reconnect is returned in firstContact.reconnects and the
 // Guard writes one hash-chained 'broker-reconnect' row per reconnect (+ broker_reconnects on guard-start).
 // After the first contact nothing reconnects: any later failure latches this client dead exactly as before.
 export const FIRST_CONTACT_RECONNECTS=2;
@@ -90,12 +90,12 @@ export function connectEvidenceBroker(sock,{timeoutMs=DEFAULT_BROKER_TIMEOUT_MS}
     t.close();if(clients.get(sock)===t)clients.delete(sock);
     sleepMs(wait_ms);
   }
-  // r50 digestfix: the Broker's key_id is 8 hex again (r42..r49 used 32); accept either width (8 or 32 hex). key_id only
+  // digestfix: the Broker's key_id is 8 hex again; accept either width (8 or 32 hex). key_id only
   // identifies the key for replay — it is not an authenticator, so its width carries no security (every HMAC still validates).
   if(!h.ok||typeof h.key_id!=='string'||!/^(?:[0-9a-f]{8}|[0-9a-f]{32})$/.test(h.key_id)){t.dead=true;throw fail('EVIDENCE_BROKER_UNAVAILABLE');}
   const id=h.key_id;
-  // r50b kidstrict: the Broker also conveys the full 128-bit key commitment key_id32 (first 32 hex of sha256(K), the same value
-  // r42..r49 wrote to every row). It is NOT the key and is NOT written to evidence here (only the 8-hex id is emitted); the Guard
+  // kidstrict: the Broker also conveys the full 128-bit key commitment key_id32 (first 32 hex of sha256(K), the same value
+  //.. wrote to every row). It is NOT the key and is NOT written to evidence here (only the 8-hex id is emitted); the Guard
   // keeps it in memory to match a replayed 32-hex key_id on ALL 32 hex. Fail closed: if the Broker gives no valid 32-hex
   // commitment whose 8-hex prefix is id, id32=null and every 32-hex row stays UNVERIFIABLE.
   const id32=(typeof h.key_id32==='string'&&/^[0-9a-f]{32}$/.test(h.key_id32)&&h.key_id32.slice(0,8)===id.slice(0,8))?h.key_id32:null;
@@ -130,9 +130,9 @@ export function connectEvidenceBroker(sock,{timeoutMs=DEFAULT_BROKER_TIMEOUT_MS}
   const alive=()=>{if(dead)return false;try{const r=t.rpc({op:'health'},ms);if(r.ok&&r.key_id===id)return true;}catch{}dead=true;return false;};
   return Object.freeze({id,id32,hmac,alive,prefetch,firstContact:Object.freeze({reconnects:Object.freeze(reconnects)})});
 }
-// r52 discord: a SEPARATE, unshared channel to the Broker (own worker + socket), for the Webhook sink. It is never put in
+// discord: a SEPARATE, unshared channel to the Broker (own worker + socket), for the Webhook sink. It is never put in
 // `clients`, so a slow or failed webhook call can never latch the evidence client used for HMACs (and vice versa). Same
-// first-contact rule as connectEvidenceBroker (r50c4): only the first health may reconnect, at most FIRST_CONTACT_RECONNECTS
+// first-contact rule as connectEvidenceBroker: only the first health may reconnect, at most FIRST_CONTACT_RECONNECTS
 // times on fast transport failures, never on a timeout. After that a failure latches this channel dead.
 export function openBrokerChannel(sock,{timeoutMs=DEFAULT_BROKER_TIMEOUT_MS,firstOp={op:'webhook_health'}}={}){
   if(typeof sock!=='string'||!sock||!isAbsolute(sock)||normalize(sock)!==sock)throw fail('EVIDENCE_BROKER_UNAVAILABLE');

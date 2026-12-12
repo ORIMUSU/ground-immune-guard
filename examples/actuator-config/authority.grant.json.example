@@ -1,0 +1,16 @@
+{
+  "api_base": "http://127.0.0.1:8087",
+  "token_path": "/var/lib/guard-broker/secrets/grant-api-token",
+  "targets": {
+    "apikey:ci-deploy": {
+      "principals": [
+        "svc-ci"
+      ],
+      "scopes": [
+        "deploy:write",
+        "repo:read"
+      ],
+      "max_ttl_seconds": 86400
+    }
+  }
+}

@@ -1,6 +1,6 @@
-// Placement policy (labels.json, DA §1-2): longest-prefix match on NFC relative paths. Unknown -> LABEL_DEFAULT.
+// Placement policy: longest-prefix match on NFC relative paths. Unknown -> LABEL_DEFAULT.
 import {label,LABEL_DEFAULT} from './labels.mjs';
-// REVIEW L1: strict relative paths. After NFC: no leading '/', no empty segment anywhere (so no '//' and no trailing
+// strict relative paths. After NFC: no leading '/', no empty segment anywhere (so no '//' and no trailing
 // '/'), no '.' or '..', no backslash, no control / format / bidi / zero-width chars, no look-alike separators
 // (U+FF0F ／, U+2215 ∕, U+2044 ⁄, U+29F8 ⧸, U+FE68 ﹨, U+FF3C ＼), no leading/trailing space or trailing dot in a
 // segment, at most 32 segments and 1024 chars. Anything else is BAD_PATH (fail closed).

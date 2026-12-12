@@ -1,26 +1,25 @@
-// r8 (FOEI-9, founder 11/22 20:57 via ATLAS 「今すぐ使いやすさの改善（部分書き出し・整形・書き先なし）に進んで」): which writes
-// are DERIVABLE from a declassify-approved body A. A closed, deterministic, canonical set of transforms; no similarity measure.
+// Which writes are DERIVABLE from a declassify-approved body A. A closed, deterministic, canonical set of transforms; no similarity measure.
 //   canon(x): drop ONE line-leading markdown marker per line (optional blanks, then #..######, >, -, * or +, then >=1
 //             blank), then drop every whitespace char of the closed set WS. Nothing else changes (no NFKC, no case
 //             folding). canon is idempotent and keeps every other char, in order.
 //   a write W is derivable from A iff canon(W) occurs in canon(A) at a span whose two ends are SEGMENT boundaries of A
 //   (line breaks and sentence ends), and the span is A as a whole or at least MIN_PART_CHARS canonical chars.
-//   What is written is never the agent's whitespace/marker choice. r8 wrote T(the span of A); r9 writes the approved
+//   What is written is never the agent's whitespace/marker choice. The earlier version wrote T(the span of A); this one writes the approved
 //   bytes verbatim (see verb below).
-// r9-prep (founder 11/22 21:35 via ATLAS 「徹底的に研磨しておいてくれ…」); r9 (ATLAS 21:48): ON by default, policy 'declared':
+// ON by default, policy 'declared':
 //   fold 'ascii-fw' : comparison-only closed 1:1 table U+FF01..U+FF5E <-> U+0021..U+007E (what is written stays A's bytes)
 //   csv             : when A parses as a quote-free rectangular CSV, a part is a header-kept projection of a contiguous
 //                     row range x contiguous column range; projections under one scope are pairwise disjoint
 //   policy 'once'   : at most one free partial write per approval; 'declared': free partial writes are refused, only
 //                     parts declared at approval time (write_parts, on the screen and in the digest) may be written
 //   unit 'clause'   : clause boundaries (after 、，,;；：:) in addition; only for declared parts
-export const DERIVE_V='immune-derive-v2';   // r9: v2 = approved bytes written verbatim (v1 = r8 tidied span)
+export const DERIVE_V='immune-derive-v2';   // v2 = approved bytes written verbatim
 export const MIN_PART_CHARS=8;
 export const MAX_CSV_ROWS=1000, MAX_CSV_COLS=64;
 export const WS_LIST=Object.freeze(['TAB','LF','CR','SP','U+3000']);
 export const MARKER_LIST=Object.freeze(['# ～ ###### ','> ','- ','* ','+ ']);
-// r9 (ATLAS decision 11/22 21:48; founder chooses A/B in the morning with gv7 data): defaults ON — closed width fold,
-// CSV projections, policy (B) 'declared'. (A) 'once' and the r8 'free' behaviour stay available as default-OFF options.
+// defaults ON — closed width fold,
+// CSV projections, policy (B) 'declared'. (A) 'once' and the 'free' behaviour stay available as default-OFF options.
 export const DEFAULT_OPTS=Object.freeze({fold:'ascii-fw',csv:true,policy:'declared',unit:'sentence'});
 export const R8_OPTS=Object.freeze({fold:'none',csv:false,policy:'free',unit:'sentence'});
 export const FOLDS=Object.freeze(['none','ascii-fw']), POLICIES=Object.freeze(['free','once','declared']), UNITS=Object.freeze(['sentence','clause']);
@@ -45,11 +44,11 @@ export function canonMap(x,o){
 export const canon=(x,o)=>canonMap(x,o).c;
 /** whitespace removed + fold (no marker handling): used for CSV cells */
 const cell=(x,o)=>{let r='';for(const ch of String(x))if(!WS.has(ch))r+=fch(ch,o);return r;};
-// r9 MUST-FIX: what is written is the approved bytes VERBATIM — the whole of A, or A's own span with only the outer
+// MUST-FIX: what is written is the approved bytes VERBATIM — the whole of A, or A's own span with only the outer
 // whitespace (the 5 WS chars) cut, or for CSV A's own cells joined by ',' / LF. No re-formatting (tidy is no longer
 // used for output): every written byte is a byte of the approved body, in order (CSV: cells verbatim).
 export function verb(x){const s=String(x);let a=0,b=s.length;while(a<b&&WS.has(s[a]))a++;while(b>a&&WS.has(s[b-1]))b--;return s.slice(a,b);}
-/** fixed tidy T (r8 output form; kept for reference/tests only): CRLF/CR -> LF, trailing blanks per line removed, >=3 newlines -> 2, outer whitespace trimmed */
+/** fixed tidy T: CRLF/CR -> LF, trailing blanks per line removed, >=3 newlines -> 2, outer whitespace trimmed */
 export function tidy(x){
   let s=String(x).replace(/\r\n?/g,'\n').split('\n').map(l=>l.replace(/[\t \u3000]+$/,'')).join('\n').replace(/\n{3,}/g,'\n\n');
   let a=0,b=s.length;while(a<b&&WS.has(s[a]))a++;while(b>a&&WS.has(s[b-1]))b--;return s.slice(a,b);
@@ -165,7 +164,7 @@ export function validateParts(A,parts,o={}){
   if(spans.length&&rects.length)return {err:'MIXED'};
   return {ok:out.sort((a,b)=>a.to<b.to?-1:a.to>b.to?1:0)};
 }
-// r9 (gv7: cut_context / cut_channel; ATLAS 21:48 residual): a NON-LEAKING map of what declared parts write and drop.
+// a NON-LEAKING map of what declared parts write and drop.
 // Per segment (or CSV cell grid): its length and which target writes it; for the dropped remainder only counts —
 // segments/chars, numeric tokens, and negation-like tokens (a closed, heuristic list, shown as a hint). No content.
 export const NEG_JA=/ない|なかっ|ません|ず[、。，．]|不|非|無|未|否/g, NEG_EN=/\b(?:not|no|never)\b|n't/gi;

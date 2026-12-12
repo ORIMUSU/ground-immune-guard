@@ -1,4 +1,4 @@
-// 2x2 labels (DA §1-1). C: public < confidential (join = max). I: low < high (join = min).
+// 2x2 labels. C: public < confidential (join = max). I: low < high (join = min).
 // Unknown / malformed labels become LABEL_DEFAULT = (confidential, low).
 const CR={public:0,confidential:1}, IR={low:0,high:1};
 export const C=Object.freeze({PUBLIC:'public',CONFIDENTIAL:'confidential'});

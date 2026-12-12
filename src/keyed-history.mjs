@@ -1,4 +1,4 @@
-// r20 (ATLAS 11/27 03:40 item 2): keyed lineage number tokens. A token is written to evidence as HMACs only; a restarted guard
+// keyed lineage number tokens. A token is written to evidence as HMACs only; a restarted guard
 // rebuilds a stand-in that is exact for the split / across-request checks (splitHit / pieces in provenance.mjs) for a given set
 // of secret values. Pure functions; h(u) is the caller's keyed hash of a digit string u (HMAC(K, domain, lineage|u)).
 export const OUT_TOK_MAX=32;

@@ -1,4 +1,4 @@
-// Canonical JSON (sorted keys, no whitespace) and sha256 helpers. DA §4-1 (JCS-like; bytes are what gets signed).
+// Canonical JSON (sorted keys, no whitespace) and sha256 helpers. (JCS-like; bytes are what gets signed).
 import {createHash} from 'node:crypto';
 export function canon(v){
   if(v===null||typeof v!=='object')return JSON.stringify(v);

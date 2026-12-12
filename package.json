@@ -1,0 +1,52 @@
+{
+  "name": "ground-immune-guard-broker-mcp",
+  "version": "0.2.0-rc1",
+  "private": true,
+  "description": "GROUND IMMUNE Guard: Linux Broker pack and MCP shell (owner-approved, Broker-routed agent actions). Separate from the ground-immune-guard CLI tarball on GitHub Releases.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "engines": {
+    "node": ">=22.15.0"
+  },
+  "os": [
+    "linux"
+  ],
+  "bin": {
+    "guard-mcp": "./bin/guard-mcp.mjs",
+    "mcp-shell-admin": "./bin/mcp-shell-admin.mjs",
+    "guard-broker": "./tools/guard-broker.mjs",
+    "guard-webhook-owner": "./tools/guard-webhook-owner.mjs",
+    "guard-metrics": "./tools/guard-metrics.mjs",
+    "guard-approve-mcp": "./tools/guard-approve-mcp.mjs"
+  },
+  "scripts": {
+    "test": "node tools/run-tests.mjs",
+    "test:core": "node tools/run-tests.mjs --suite core",
+    "test:mcp": "node tools/run-tests.mjs --suite mcp",
+    "demo": "node examples/loopback-demo.mjs",
+    "demo:mcp": "node examples/mcp-loopback-demo.mjs",
+    "metrics": "node tools/guard-metrics.mjs",
+    "pack:rc": "bash packaging/build-rc-pack.sh"
+  },
+  "files": [
+    "bin",
+    "src",
+    "tools",
+    "config",
+    "examples",
+    "docs",
+    "README.md",
+    "QUICKSTART.md",
+    "CHANGELOG.md",
+    "ROADMAP.md",
+    "SECURITY.md",
+    "CODE_OF_CONDUCT.md",
+    "CONTRIBUTING.md",
+    "LICENSE",
+    "NOTICE",
+    "THIRD-PARTY-NOTICES.txt",
+    "SHA256SUMS"
+  ],
+  "dependencies": {},
+  "devDependencies": {}
+}

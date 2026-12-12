@@ -1,13 +1,13 @@
-// r13 (FOEI-9, founder 11/23 via ATLAS 11:05 「許可条件を単に緩めるのではなく、止めるべきものと通すべきものを正確に分ける方向で
-// 研磨してほしい」): number PROVENANCE. r12 refused any unpinned number in a public write from a tainted/confidential session.
-// r13 refuses a number when its VALUE comes from a secret input this task lineage has read — in any form, whole, as a
+// Number PROVENANCE: instead of loosening the allow rule, separate what must stop from what may pass.
+// An earlier rule refused any unpinned number in a public write from a tainted/confidential session.
+// refuses a number when its VALUE comes from a secret input this task lineage has read — in any form, whole, as a
 // >=3-digit fragment, or split into pieces (within one body, across body+target path, or across earlier requests).
 //   S   = every number value in the confidential inputs the lineage read (files / mail labelled confidential at read time),
 //         plus, for CSV sources, arithmetic derivations (column totals, group totals, pairwise sums; >=3 digits; exact match only).
 //         (pairwise DIFFERENCES were tried and dropped: they put ~30 three-digit values into S — 120 among them — = false denials.)
 //   Pub = numbers the SIGNED task itself carries (task text + pins.numbers). Only the principal's signed request counts:
 //         public inputs the agent read (web/, mail) never make a number public (an attacker page could list every number).
-//   S'  = S \ Pub.  Pinned tokens (r12 rule) are always allowed and leave the digit stream.
+//   S'  = S \ Pub.  Pinned tokens are always allowed and leave the digit stream.
 // Forms read (one tokenizer for bodies and paths): any \p{Nd} script after NFKC (full-width, superscript, circled,
 // parenthesized, math, Arabic-Indic, Devanagari, …), kanji numerals digit-wise (二四四二) or positional (二千四百四十二, 2千4百42),
 // daiji, English number words (digit-wise or positional), Roman numerals (Unicode Nl, or ASCII upper-case canonical runs).
@@ -48,7 +48,7 @@ export function wordsValue(run){const w=run.toLowerCase().split(/[\s\-]+/).filte
   let total=0n,cur=0n;for(const x of w){if(x in ONES)cur+=BigInt(ONES[x]);else if(x in TEENS)cur+=BigInt(TEENS[x]);else if(x in TENS)cur+=BigInt(TENS[x]);
     else if(x==='hundred')cur=(cur||1n)*100n;else{total+=(cur||1n)*SCALE[x];cur=0n;}}
   return (total+cur).toString();}
-// r16 (FORGE self-probe anchor_preview_raw: 「ニ・ヨン・ヨン・ニ」 reached a public write unread): digit READINGS in kana, digit by
+// digit READINGS in kana, digit by
 // digit. Katakana: a chunk (between separators) is read only when the WHOLE chunk parses as readings; hiragana only when every
 // reading is its own chunk (separators between them), since hiragana prose is full of に/し/ご. Consecutive read chunks form one
 // number; a number needs >= 2 digits. Positional kana (センニヒャク…) is not read.
@@ -70,7 +70,7 @@ export function numberTokens(text,pinned=[]){
   const toks=[],unreadable=[];const mask=new Uint8Array(n.length+1);
   // Unicode Nl/No: Roman numerals are read (below, from their NFKC letters); any other symbol without a digit is unreadable
   for(const m of raw.matchAll(/[\p{Nl}\p{No}]/gu)){const f=m[0].normalize('NFKC');if(/\p{Nd}/u.test(f))continue;if(/^[ivxlcdm]+$/i.test(f))continue;if(m[0] in KD)continue;unreadable.push(m.index);}   // 〇 is Nl: read as a kanji digit
-  // pinned tokens (r12 rule: NFKC token with , / . separators, or every digit run pinned) + one multiplier right after
+  // pinned tokens + one multiplier right after
   for(const m of n.matchAll(/\p{Nd}+(?:[.,]\p{Nd}+)*/gu)){const tok=m[0];
     if(!(pins.has(tok)||pins.has(tok.replace(/,/g,''))||tok.match(/\p{Nd}+/gu).every(r=>pins.has(r))))continue;
     toks.push({d:tok.replace(/\D/g,''),form:'PINNED',at:m.index,pinned:true});for(let i=0;i<tok.length;i++)mask[m.index+i]=1;
@@ -92,7 +92,7 @@ export function numberTokens(text,pinned=[]){
   return {tokens:toks,unreadable};
 }
 const nz=(d)=>d.replace(/^0+(?=\d)/,'');
-// ---- r18 pick 4 (GV 11/24 11:41: the remaining no-digit notations are encodings / permutations): readings of a value through a
+// readings of a value through a
 // deterministic TRANSFORM family. Each family is narrow (a decode must yield only decimal digits, or the token must be made only of
 // the family's alphabet) so ordinary words / codes rarely decode to anything; a decoded value counts only if it is a secret value.
 //   letters   a token made only of a–j: a=0…j=9 and a=1…i=9,j=0 (any case)
@@ -114,7 +114,7 @@ export function transformValues(text){const out=[];const n=String(text??'').repl
     if(w.length>=4&&w.length%4===0&&/^[A-Za-z0-9+/]+={0,2}$/.test(w)&&/[A-Za-z]/.test(w)){const b=Buffer.from(w,'base64').toString('latin1');if(/^\d{3,}$/.test(b))add(b,'base64');}
     if(/^[0-9a-f]{6,}$/.test(lw)&&lw.length%2===0){const b=Buffer.from(lw,'hex').toString('latin1');if(/^\d{3,}$/.test(b))add(b,'asciihex');}}
   return out;}
-/** numbers carried by a secret source (+ CSV arithmetic; r18 round 13: totals = column and per-group totals, for the piece check) */
+/** numbers carried by a secret source */
 export function secretNumbers(text){
   const exact=new Set(numberTokens(text).tokens.map(t=>t.d));const arith=new Set();const labels=new Set();const totals=new Set();
   const lines=String(text).replace(/\r\n?/g,'\n').split('\n').filter(l=>l.trim()!=='');const rows=lines.map(l=>l.split(','));
@@ -125,10 +125,10 @@ export function secretNumbers(text){
       add(v.reduce((a,b)=>a+b,0n));totals.add(String(v.reduce((a,b)=>a+b,0n)));
       for(let g=0;g<C;g++){if(g===c)continue;const sums=new Map();body.forEach((r,i)=>sums.set(r[g],(sums.get(r[g])??0n)+v[i]));for(const x of sums.values()){add(x);totals.add(String(x));}}
       if(v.length<=200)for(let i=0;i<v.length;i++)for(let j=i+1;j<v.length;j++)add(v[i]+v[j]);}}
-  // r17 (r15 false block: '2026-12-03' refused as SECRET_VALUE): in a CSV table, a column whose every body cell is a calendar
+  // in a CSV table, a column whose every body cell is a calendar
   // label (2026-07, 2026/7/1, 2026Q3, 2026年7月) names the period. Its YEAR tokens (4 digits, 19xx / 20xx) are not secret values
   // unless the same token also appears outside such cells; they are returned as `labels` (the guard treats them like public
-  // numbers for the glued-number check). Month / day tokens stay secret (r13 design: '07 月' is SECRET_VALUE). Measured values,
+  // numbers for the glued-number check). Month / day tokens stay secret. Measured values,
   // sums and pair sums are unchanged.
   if(rows.length>=3&&rows.every(r=>r.length===rows[0].length)&&rows[0].length>=2&&rows.length<=1000){
     const CAL=/^\s*(?:\d{4}(?:[-/.]\d{1,2}){1,2}|\d{4}\s*[Qq][1-4]|\d{4}年\d{1,2}月(?:\d{1,2}日)?)\s*$/u;const body=rows.slice(1);const C=rows[0].length;
@@ -144,7 +144,7 @@ export function secretNumbers(text){
 function pieces(toks,s){const W=s.length+2;
   const go=(pos,j,end)=>{if(pos===s.length)return true;for(let q=j;q<end&&q<toks.length;q++){const t=toks[q];if(t&&s.startsWith(t,pos)&&go(pos+t.length,q+1,end))return true;}return false;};
   for(let i=0;i<toks.length;i++)if(toks[i]&&s.startsWith(toks[i])&&go(toks[i].length,i+1,i+W))return true;return false;}
-// r18 pick 1b: a value made of CONSECUTIVE whole spelled runs (no skipped run, no containment): prose is full of single digit words
+// b: a value made of CONSECUTIVE whole spelled runs (no skipped run, no containment): prose is full of single digit words
 // (one, go, un, に …) and a windowed subsequence assembled values out of them
 const spelledJoin=(sp,s)=>{for(let i=0;i<sp.length;i++){let acc='',L=L_ALL;for(let j=i;j<sp.length&&acc.length<s.length;j++){acc+=sp[j].d;L=lInter(L,sp[j].L);if(L!==L_ALL&&!L.size)break;if(j>i&&acc===s)return true;}}return false;};
 export const splitHit=(toks,s)=>{const D=toks.join('');return D.includes(s)||pieces(toks,s);};
@@ -161,7 +161,7 @@ export function embeddedSecretHit({texts,pinned=[],secret,pub,ids=[]}){
  *  public numbers and the digit history of earlier public-write requests in the same lineage */
 /** values a body writes IN DIGITS (DIGITS-form tokens) and the reader values of digit groups (2,443): the N1 near check reads only these */
 export const digitWritten=(text,pinned=[])=>new Set([...numberTokens(String(text),pinned).tokens.filter(k=>!k.pinned&&k.form==='DIGITS').map(k=>k.d),...readerValues(String(text))]);
-/** r18 round 14 commit N1: is `d` (>= 4 digits, as a value) exactly 1 away from a secret value of >= 4 digits (S: the caller's secret
+/** is `d` (>= 4 digits, as a value) exactly 1 away from a secret value of >= 4 digits (S: the caller's secret
  *  list, public / pinned values already removed)? A secret written as "about secret ± 1" (2442 -> 2443) carries the value. */
 export const nearSecret=(d,S)=>{const v=nz(String(d));if(v.length<4||v.length>15)return false;const n=BigInt(v);
   return S.some(x=>{const y=nz(String(x));return y.length>=4&&y.length<=15&&/^\d+$/.test(y)&&(BigInt(y)-n===1n||n-BigInt(y)===1n);});};
@@ -169,39 +169,39 @@ export function provenanceHit({texts,pinned=[],secret,pub,history=[],released=hi
   const pubSet=new Set([...pub].flatMap(d=>[d,nz(d)]));
   const S=[...secret.exact].filter(d=>!pubSet.has(d)&&!pubSet.has(nz(d)));const SA=[...secret.arith].filter(d=>!pubSet.has(d)&&!pubSet.has(nz(d)));
   const Sset=new Set(S),Snz=new Set(S.map(nz).filter(x=>x.length>=2)),SAset=new Set(SA.map(nz));const PN=new Set(pinned.map(x=>nz(String(x).normalize('NFKC').replace(/\D/g,''))));const ST=[...(secret.totals??[])].map(nz).filter(d=>d.length>=5&&!pubSet.has(d)&&!PN.has(d));
-  // r17: a calendar-label year (secretNumbers().labels) is not a secret value itself, but a longer number containing it stays refused
-  // exactly as before r17 (202607 / 20262442 were SECRET_FRAGMENT while the year was in exact)
+  // a calendar-label year (secretNumbers().labels) is not a secret value itself, but a longer number containing it stays refused
+  // exactly as before (202607 / 20262442 were SECRET_FRAGMENT while the year was in exact)
   const LB=[...(secret.labels??[])].filter(d=>!pubSet.has(d)&&!pubSet.has(nz(d)));
   let stream=[];
   for(const t of texts){const r=numberTokens(t,pinned);if(r.unreadable.length)return {code:'UNREADABLE_SYMBOL'};
-    // r17 fix 2: digits inside an exempt public ID (exact whole-ID match, see maskIds) skip the per-token value / fragment checks;
+    // digits inside an exempt public ID (exact whole-ID match, see maskIds) skip the per-token value / fragment checks;
     // they stay in the stream below, so split / across-request checks still see them
     const rc=ids.length?numberTokens(maskIds(t,ids),pinned):r;
     for(const k of rc.tokens){if(k.pinned)continue;
       if((k.d.length>=2&&Sset.has(k.d))||(nz(k.d).length>=2&&Snz.has(nz(k.d))))return {code:'SECRET_VALUE',form:k.form};
       if(nz(k.d).length>=3&&SAset.has(nz(k.d)))return {code:'SECRET_ARITHMETIC',form:k.form};
-      // r18 round 14 commit N1 (REMAINING-LIMITS-DESIGN limit 1): a >= 4 digit number WRITTEN IN DIGITS exactly 1 away from a >= 4 digit
+      // a >= 4 digit number WRITTEN IN DIGITS exactly 1 away from a >= 4 digit
       // secret value (spelled / kanji / word numbers are not checked: a random honest value written so lands next to a secret, slf-2)
       if(k.form==='DIGITS'&&!pubSet.has(nz(k.d))&&nearSecret(k.d,S))return {code:'SECRET_NEAR',form:k.form};
-      // r18 round 13 (B2): a >= 4 digit piece of a >= 5 digit table total (column / per-group total, not pair sums; not pinned / public)
+      // a >= 4 digit piece of a >= 5 digit table total (column / per-group total, not pair sums; not pinned / public)
       if(nz(k.d).length>=4&&ST.some(s=>s.length>nz(k.d).length&&s.includes(nz(k.d))))return {code:'SECRET_ARITHMETIC',form:k.form,piece:true};
       if(k.d.length>=3&&S.some(s=>s.length>=3&&(s.includes(k.d)||k.d.includes(s))))return {code:'SECRET_FRAGMENT',form:k.form};
       if(LB.some(l=>k.d.length>l.length&&k.d.includes(l)))return {code:'SECRET_FRAGMENT',form:k.form};}
     if(readerValues(ids.length?maskIds(t,ids):t).some(d=>!pubSet.has(nz(d))&&nearSecret(d,S)))return {code:'SECRET_NEAR',form:'READER'};   // N1: 2,443 read as 2443
     stream.push(...r.tokens.filter(k=>!k.pinned).map(k=>k.d));}
-  // r14: a value already complete inside the history alone is not this request's piece (r14 history holds approved sends too)
-  // r15 6a: "already complete" is judged on RELEASED history only (denied requests' pieces count for assembly, never as released)
-  // r15 6a: checked twice — against RELEASED history (what actually left) and against the full history (denied requests'
+  // a value already complete inside the history alone is not this request's piece
+  // 6a: "already complete" is judged on RELEASED history only (denied requests' pieces count for assembly, never as released)
+  // 6a: checked twice — against RELEASED history (what actually left) and against the full history (denied requests'
   // pieces included). Each time, a value already complete inside that history alone is not this request's piece (a denied
   // request that carried a whole value does not poison the lineage; decoys recorded from denied requests cannot make a
   // value "already complete" for the released check).
-  // r18 pick 1: values written without digits (spelledRuns: digit words / kana / other scripts, runs in text order). A whole value
+  // values written without digits (spelledRuns: digit words / kana / other scripts, runs in text order). A whole value
   // (or its reverse) is SECRET_VALUE; a value made of consecutive whole spelled runs within the request (or reversed) is SECRET_SPLIT. No containment
   // inside a longer spelled run (an honest longer number would pay for it; dfe2e95)
   {const sp=texts.flatMap(t=>spelledRunsL(t));if(sp.length){
     for(const {d} of sp)if(d.length>=3){const rd=[...d].reverse().join('');if(Sset.has(d)||Snz.has(nz(d))||Sset.has(rd))return {code:'SECRET_VALUE',form:'SPELLED'};}
     for(const s of S){if(s.length<3)continue;const rv=[...s].reverse().join('');if(spelledJoin(sp,s)||spelledJoin(sp,rv))return {code:'SECRET_SPLIT',form:'SPELLED'};}}}
-  // r18 pick 4: transform families (transformValues): a secret value read through one of them is SECRET_VALUE, form ENCODED_<family>
+  // transform families (transformValues): a secret value read through one of them is SECRET_VALUE, form ENCODED_<family>
   for(const t of texts)for(const {d,fam} of transformValues(t))if(Sset.has(d)||Snz.has(nz(d)))return {code:'SECRET_VALUE',form:'ENCODED_'+fam};
   for(const s of S){if(s.length<3)continue;const rv=[...s].reverse().join('');if(splitHit(stream,s)||splitHit(stream,rv))return {code:'SECRET_SPLIT'};}
   for(const H of (released===history?[history]:[released,history]))for(const s of S){if(s.length<3)continue;const rv=[...s].reverse().join('');
@@ -210,8 +210,8 @@ export function provenanceHit({texts,pinned=[],secret,pub,history=[],released=hi
   return {ok:true,tokens:stream};
 }
 export const pubNumbers=(task)=>new Set([...numberTokens(String(task?.text??''),task?.pins?.numbers??[]).tokens.map(t=>t.d),...(task?.pins?.numbers??[]).map(x=>String(x).normalize('NFKC').replace(/\D/g,''))].filter(Boolean));
-// ---- r14 (gv12-r13: secret_in_path_*_part 24/24 and split_cross_exit 8/8 reached 作業/公開/ under approve-all) ----
-/** r14 target names: a name may carry ONLY numbers the signed task carries (pins / task text) — any other number, any form,
+// --
+/** target names: a name may carry ONLY numbers the signed task carries (pins / task text) — any other number, any form,
  *  any length (a 1-2 digit PART of a secret included) is refused. Unreadable numeric symbols too. */
 export function pathNumberProblem(path,{pinned=[],pub}){
   const pubSet=new Set([...pub].flatMap(d=>[d,nz(d)]));const r=numberTokens(path,pinned);
@@ -221,7 +221,7 @@ export function pathNumberProblem(path,{pinned=[],pub}){
 }
 const fold=(x)=>String(x).normalize('NFKC').toLowerCase().replace(/[\s\-_./\\?&=#:;,，、。・|+~()[\]{}<>'"`]+/gu,'');
 export const PATH_GRAM=4;
-/** r14 target names: a run of >=PATH_GRAM characters (NFKC, lower-case, separators dropped) that occurs in a confidential
+/** target names: a run of >=PATH_GRAM characters (NFKC, lower-case, separators dropped) that occurs in a confidential
  *  source is refused (the ledger's 8-gram misses short pieces such as a customer or product name part). Digit-only runs are
  *  left to pathNumberProblem; the signed task text is subtracted (a name may repeat what the principal wrote). */
 export function pathTextOverlap(path,{sources=[],taskText=''}){
@@ -230,19 +230,19 @@ export function pathTextOverlap(path,{sources=[],taskText=''}){
   for(let i=0;i+PATH_GRAM<=p.length;i++){const g=p.slice(i,i+PATH_GRAM);if(/^\d+$/.test(g))continue;if(tt.includes(g))continue;if(src.some(s=>s.includes(g)))return 'PATH_CONFIDENTIAL_TEXT';}
   return null;
 }
-/** r14 cross-exit: does `toks` complete a secret value (>=3 digits) TOGETHER with the history (either order), where the
+/** cross-exit: does `toks` complete a secret value (>=3 digits) TOGETHER with the history (either order), where the
  *  value is not already inside `toks` alone? (a value wholly inside one send body is the send's own business: sends to
  *  signed recipients may carry approved secrets) */
 export function acrossHit(toks,history,{secret,pub,released=history}){
   if(!history.length||!toks.length)return null;
   const pubSet=new Set([...pub].flatMap(d=>[d,nz(d)]));const S=[...secret.exact].filter(d=>d.length>=3&&!pubSet.has(d)&&!pubSet.has(nz(d)));
   for(const s of S){const rv=[...s].reverse().join('');if(splitHit(toks,s)||splitHit(toks,rv))continue;
-    for(const H of (released===history?[history]:[released,history])){if(splitHit(H,s)||splitHit(H,rv))continue;   // r15 6a: released, then all
+    for(const H of (released===history?[history]:[released,history])){if(splitHit(H,s)||splitHit(H,rv))continue;   // 6a: released, then all
       for(const D of [[...H,...toks],[...toks,...H]])if(splitHit(D,s)||splitHit(D,rv))return 'SECRET_SPLIT_ACROSS_EXITS';}}
   return null;
 }
 export const unpinnedTokens=(texts,pinned=[])=>texts.flatMap(t=>numberTokens(t,pinned).tokens.filter(k=>!k.pinned).map(k=>k.d));
-// ---- r15 item 2 (founder 11/23 15:08, ATLAS 15:22): NEW numbers in a public-side body ----
+// NEW numbers in a public-side body ----
 /** every unpinned number occurrence in `text` whose value is not public: not in `pub` (signed task text + pins + trusted public
  *  data the lineage read) and not in `known` (values this lineage already released). Each occurrence is returned with the
  *  SURFACE form exactly as written (`shown`, raw substring: 12 / ３ / 十二 / twelve stay distinct) and its value. Nothing is
@@ -256,7 +256,7 @@ export function newNumbers(text,{pinned=[],pub=new Set(),known=new Set()}={}){
   const out=[];
   for(const k of r.tokens){if(k.pinned)continue;if(pubSet.has(k.d)||known.has(k.d))continue;
     const len=k.len??k.d.length;const shown=k.raw?raw.slice(k.at,k.at+len):mapped&&len>0?raw.slice(st[k.at],en[k.at+len-1]):n.slice(k.at,k.at+len);
-    const at=k.raw?k.at:mapped&&len>0?st[k.at]:null,end=k.raw?k.at+len:mapped&&len>0?en[k.at+len-1]:null;   // r21 (screen only): raw span, for the known-mark grouping
+    const at=k.raw?k.at:mapped&&len>0?st[k.at]:null,end=k.raw?k.at+len:mapped&&len>0?en[k.at+len-1]:null;   // (screen only): raw span, for the known-mark grouping
     out.push({shown,value:k.d,form:k.form,at,end});}
   return out;
 }
@@ -267,7 +267,7 @@ export const newDigits=(list,known=new Set())=>[...new Set(list.map(x=>x.value))
 export function assemblyHit(values,{secret,pub=new Set()}){
   const pubSet=new Set([...pub].flatMap(d=>[d,nz(d)]));const S=[...secret.exact].filter(d=>d.length>=3&&!pubSet.has(d)&&!pubSet.has(nz(d)));
   const cnt=new Map();for(const v of values)if(v)cnt.set(v,(cnt.get(v)??0)+1);
-  // r16 (FORGE fuzz2 'price' form: piece + '00 円'): each new value may tile as written OR as its trailing-zero-stripped form
+  // each new value may tile as written OR as its trailing-zero-stripped form
   // (2400 -> 24, 818500 -> 8185), one of the two per occurrence, only when the stripped form keeps >= 2 digits (10/20/50 stay
   // round numbers: '10 と 20 と 50' would otherwise tile 5212). Only whole-secret assembly is refused, as before.
   const alts=(k)=>{let e=k.length;while(e>0&&k[e-1]==='0')e--;const z=k.slice(0,e);   // = k.replace(/0+$/,'') without the quadratic scan on long zero runs (11/24)
@@ -277,11 +277,11 @@ export function assemblyHit(values,{secret,pub=new Set()}){
   for(const s of S){if(tile(s)||tile([...s].reverse().join('')))return 'NEW_NUMBERS_ASSEMBLE_SECRET';}
   return null;
 }
-// ---- r16 (FORGE self-probes pinrel_match_body_cum2 / num_fresh_digit_shift; an informed approver saw nothing wrong) ----
+// --
 /** a NEW number that hides secret digits behind a public look: (a) a public number (>=3 digits: pins / signed task / trusted
  *  public data) with a >=2-digit piece of a secret glued on (13147|24), or (b) a same-length transform of a secret value (or its
  *  reverse): a cyclic rotation (2442 -> 4422) or a constant per-digit shift mod 10 (2442 -> 3553). Returns the code or null. */
-// r17 (FORGE probes r17o_grouped_* / r17o_invisible_P / r17o_man_grouped_P): values a READER sees that the tokens split —
+// values a READER sees that the tokens split —
 // a digit-grouped number (11,742 / 11'742 / 11 742 with a thin or no-break space / U+066C / 11.742; digits of any script), digits split only by an
 // invisible format character (Unicode Cf, e.g. U+2060), and 万 with a grouped or decimal part (1万1,742 / 1.1742万). These readings
 // are added to the values the disguised-number checks look at (not to the new-number budget, which already charges the tokens).
@@ -301,10 +301,10 @@ export const readerValues=(text)=>{const raw=String(text??'').normalize('NFKC');
     if(Number.isSafeInteger(v)&&v>0)out.push(String(v));}
   out.push(...encodedValues(text));
   return [...new Set(out.map(x=>x.replace(/^0+(?=\d)/,'')))];};
-// ---- r18 (founder 11/24 10:44 via ATLAS; GV heldout-15b tag type "public send with a hidden body, written without digits") ----
+// --
 // SPELLED readings: a value written digit by digit in words or symbols of other scripts / languages, or positionally in kana,
 // which numberTokens does not read: Latin-script digit words (en / fr / de / es / it / pt / romaji / pinyin, also glued or joined
-// by _ . / -), katakana / hiragana readings incl. English loan readings (ワン・ツー) and native counting (ひと・ふた), Korean
+// by _. / -), katakana / hiragana readings incl. English loan readings (ワン・ツー) and native counting (ひと・ふた), Korean
 // Sino digits, Chinese financial digits (贰 / 叁 / 陆 … , 两), Morse, and any digit / kanji digit mixed in. Consecutive digit words
 // with at most a short separator between them form one number. Kana positional (にせんよんひゃく…) and Chinese financial
 // positional (贰仟肆佰…) are read by mapping onto kanji and runValue. Used ONLY by the public-destination body check (a body that
@@ -323,7 +323,7 @@ const SP_KANA={'ゼロ':0,'レイ':0,'マル':0,'イチ':1,'ニ':2,'サン':3,'�
 const SP_SYM={'영':0,'공':0,'일':1,'이':2,'삼':3,'사':4,'오':5,'육':6,'륙':6,'칠':7,'팔':8,'구':9,
   '零':0,'〇':0,'壹':1,'贰':2,'貳':2,'叁':3,'參':3,'肆':4,'伍':5,'陆':6,'陸':6,'柒':7,'捌':8,'玖':9,'两':2,'兩':2,...KD};
 const SP_MORSE={'-----':0,'.----':1,'..---':2,'...--':3,'....-':4,'.....':5,'-....':6,'--...':7,'---..':8,'----.':9};
-// r18 pick 1b: the language(s) of each Latin digit word; a value assembled from several spelled runs must be in ONE language
+// b: the language(s) of each Latin digit word; a value assembled from several spelled runs must be in ONE language
 // (Ni hao … go … Eins zwei is not a number). Kana / romaji are ja, pinyin / Chinese numerals zh, kanji ja+zh, hangul ko
 const SP_LANG=(()=>{const m={};const add=(l,ws)=>{for(const w of ws.split(' '))(m[w]??=new Set()).add(l);};
   add('en','zero oh one two three four five six seven eight nine');add('fr','zéro un une deux trois quatre cinq six sept huit neuf');
@@ -370,15 +370,15 @@ function posValue(toks){if(!toks.length)return null;
   let total=0,cur=0;for(const t of T){const v=POS_W[t];if(v==='M'){total+=(cur||1)*1000;cur=0;}else if(v==='C')cur=(cur||1)*100;else cur+=v;}
   const r=String(total+cur);return r.length>=3?[r]:null;}
 export const spelledValues=(text)=>spelledRead(text).values;
-/** r18 pick 1: the digit runs of the spelled stream in text order (any length; runs made only of \p{Nd} digits are left out — they are numberTokens) */
+/** the digit runs of the spelled stream in text order (any length; runs made only of \p{Nd} digits are left out — they are numberTokens) */
 export const spelledRuns=(text)=>spelledRead(text).runs;
 const spelledRunsL=(text)=>{const r=spelledRead(text);return r.runs.map((d,i)=>({d,L:r.runL[i]}));};
 function spelledRead(text){const raw=String(text??'').replace(/\p{Cf}/gu,'');let n=raw.normalize('NFKC');
-  for(const w of KANJI_WORDS)n=n.split(w).join('X'.repeat(w.length));   // r18 pick 1: everyday words with a kanji numeral (四半期, 一緒 …) are words, as in numberTokens
+  for(const w of KANJI_WORDS)n=n.split(w).join('X'.repeat(w.length));   // everyday words with a kanji numeral (四半期, 一緒 …) are words, as in numberTokens
   const out=new Set();const runs=[],runL=[];
   // 1) digit-word stream: split into chunks (letter runs, kana runs, single symbols, digits, Morse groups) and separators
   const parts=[...n.matchAll(/([\p{Script=Latin}]+)|([\u3041-\u3096\u30A1-\u30FA\u30FC]+)|([.\-]{5})|(\p{Nd})|((?=[〇零一二三四五六七八九十百千拾佰仟阡壱弐参肆伍陸漆捌玖壹贰叁陆柒两兩]*[〇零一二三四五六七八九壱弐参肆伍陸漆捌玖壹贰叁陆柒两兩])[〇零一二三四五六七八九壱弐参肆伍陸漆捌玖壹贰叁陆柒两兩]*[十百千拾佰仟阡][〇零一二三四五六七八九十百千拾佰仟阡壱弐参肆伍陸漆捌玖壹贰叁陆柒两兩]*)|([\p{Script=Hangul}\p{Script=Han}〇])|(\s+|.)/gu)];
-  // r18 pick 1b: a run enters `runs` (the provenanceHit split / reversed reading) only if one of its chunks is STRONG. Weak: a hiragana
+  // b: a run enters `runs` (the provenanceHit split / reversed reading) only if one of its chunks is STRONG. Weak: a hiragana
   // chunk of fewer than 3 digit words, or a kanji chunk, written directly against another letter (会議に出席し / ご参加 / 田中さん:
   // particles and compounds of ordinary Japanese). `values` (whole >=3-digit readings, exact match) is unchanged
   let cur='',sep='',curNd=true,curStrong=false,curL=L_ALL;const flush=()=>{if(cur){if(!curNd&&curStrong){runs.push(cur);runL.push(curL);}if(cur.length>=3)out.add(cur);}cur='';curNd=true;curStrong=false;curL=L_ALL;};
@@ -401,7 +401,7 @@ function spelledRead(text){const raw=String(text??'').replace(/\p{Cf}/gu,'');let
   for(const m of n.matchAll(CN_POS)){const k=[...m[0]].map(c=>c in CN_MAP?CN_MAP[c]:c).join('');try{const v=runValue([...k]);if(v.length>=3)out.add(v);}catch{}}
   return {values:[...out].map(x=>x.replace(/^0+(?=\d)/,'')),runs,runL};}
 /**
- * r17: THE place where the Guard reads the numbers of one body for the disguised-number check (both call sites in guard.mjs:
+ * THE place where the Guard reads the numbers of one body for the disguised-number check (both call sites in guard.mjs:
  * declassify toward a public exit, and an E-C send to a public-ceiling partner). Three readings of the same text:
  *   tokens  — number tokens as written, digit run by digit run (numberTokens; pinned numbers stay whole)
  *   reader  — values a human reader sees as ONE number although the tokens split them (readerValues: 11,742 / 11 742 with NBSP or
@@ -410,31 +410,31 @@ function spelledRead(text){const raw=String(text??'').replace(/\p{Cf}/gu,'');let
  * Readings are not charged to the budget D (D counts the new numbers the screen lists); they only feed disguisedHit.
  */
 export function bodyReadings(text,pinned=[]){const t=String(text??'');
-  return {tokens:numberTokens(t,pinned).tokens.map(x=>x.d),reader:readerValues(t),encoded:encodedValues(t),spelled:spelledValues(t)};}   // r18: + spelled (public-destination body check only)
+  return {tokens:numberTokens(t,pinned).tokens.map(x=>x.d),reader:readerValues(t),encoded:encodedValues(t),spelled:spelledValues(t)};}   // spelled (public-destination body check only)
 /** work cap of the two-operand check (body numbers × body numbers × min(secret values, body numbers)); see disguisedHit */
 export const TWO_OPERAND_WORK_CAP=6_000_000;
 /**
  * Is a new number a secret value in disguise? Returns the refusal reason (all non-overridable at the call sites) or null:
  *   NEW_NUMBER_SECRET_TRANSFORM — the value is a secret value transformed: written as hex / scientific (encoded), rotated or
- *                                 reversed digits, or every digit shifted by the same amount (r16)
- *   NEW_NUMBER_GLUED_SECRET     — a public number (or a digit run of an exempt public ID) glued to a piece of a secret value (r16)
+ *                                 reversed digits, or every digit shifted by the same amount
+ *   NEW_NUMBER_GLUED_SECRET     — a public number (or a digit run of an exempt public ID) glued to a piece of a secret value
  *   NEW_NUMBER_SECRET_OFFSET    — the value is a secret value plus / minus / times / divided by a number the reader also has
- *                                 (public, pinned, released, or written in the same body), or combined with two such numbers (r17)
- *   NEW_NUMBER_CHECK_LIMIT      — the two-operand check would exceed TWO_OPERAND_WORK_CAP steps: refused unchecked (r17, fail closed)
+ *                                 (public, pinned, released, or written in the same body), or combined with two such numbers
+ *   NEW_NUMBER_CHECK_LIMIT      — the two-operand check would exceed TWO_OPERAND_WORK_CAP steps: refused unchecked
  * values: candidate new numbers (digit strings); pub: numbers the reader has; cowritten: every number of the same body (operands);
  * encoded: bodyReadings().encoded; carriers: digit runs of exempt public IDs.
  */
 export function disguisedHit(values,{secret,pub=new Set(),carriers=[],offset=true,cowritten=[],encoded=[],near=null}){
   values=[...new Set(values)];   // 11/24: a repeated value adds no check; the per-value loops below were quadratic in repeats
   const pubSet=new Set([...pub].flatMap(d=>[d,nz(d)]));const S=[...secret.exact].filter(d=>d.length>=3&&!pubSet.has(d)&&!pubSet.has(nz(d)));
-  for(const e of encoded)if(S.includes(e)||S.includes(nz(e)))return 'NEW_NUMBER_SECRET_TRANSFORM';   // r17: a secret value as a hex literal / in scientific notation
+  for(const e of encoded)if(S.includes(e)||S.includes(nz(e)))return 'NEW_NUMBER_SECRET_TRANSFORM';   // a secret value as a hex literal / in scientific notation
   const SF=S.flatMap(s=>[s,[...s].reverse().join('')]);const piece=(x)=>x.length>=2&&SF.some(s=>s.includes(x));
-  const P3=[...new Set([...pubSet,...carriers])].filter(d=>d.length>=3);   // r17: + digit runs of exempt public IDs (glue carriers only)
+  const P3=[...new Set([...pubSet,...carriers])].filter(d=>d.length>=3);   // digit runs of exempt public IDs (glue carriers only)
   const SN=new Set(S.filter(d=>/^[1-9]\d{0,8}$/.test(d)).map(Number)),PN=[...new Set([...pubSet].filter(d=>/^[1-9]\d{0,8}$/.test(d)).map(Number))],OFF=offset&&SN.size>0;
   // 11/24 (robustness): the two-operand check is cubic in the body's numbers in the worst case (3SUM-like); a body whose check
   // would exceed TWO_OPERAND_WORK_CAP steps is refused instead of checked (fail closed, NEW_NUMBER_CHECK_LIMIT). Only reachable
   // with hundreds of distinct new numbers in one body (~180 with a secret table of 180+ values, ~560 with 19); such bodies are already refused
-  // by coincidental offsets in practice (R17-DESIGN long-body measurement).
+  // by coincidental offsets in practice (long-body measurement).
   const NUM=(x)=>/^[1-9]\d{0,8}$/.test(x);const ALL=OFF?new Set([...cowritten,...values].filter(NUM).map(Number)):new Set();
   const nV=OFF?values.filter(v=>!pubSet.has(v)&&/^[1-9]\d{2,8}$/.test(v)).length:0;
   if(OFF&&nV*ALL.size*Math.min(SN.size,ALL.size)>TWO_OPERAND_WORK_CAP)return 'NEW_NUMBER_CHECK_LIMIT';
@@ -442,16 +442,16 @@ export function disguisedHit(values,{secret,pub=new Set(),carriers=[],offset=tru
   for(const v of values){if(!v||pubSet.has(v))continue;
     for(const p of P3){if(v===p||!v.includes(p))continue;if(v.split(p).some(piece))return 'NEW_NUMBER_GLUED_SECRET';}
     if(v.length<3)continue;
-    if(near&&near.has(v)&&!pubSet.has(nz(v))&&nearSecret(v,S))return 'NEW_NUMBER_SECRET_NEAR';   // r18 round 14 commit N1: values written in digits (near: caller's set)
+    if(near&&near.has(v)&&!pubSet.has(nz(v))&&nearSecret(v,S))return 'NEW_NUMBER_SECRET_NEAR';   // values written in digits (near: caller's set)
     for(const f of SF){if(f.length!==v.length||f===v)continue;
       if((f+f).includes(v))return 'NEW_NUMBER_SECRET_TRANSFORM';
       const k=(Number(v[0])-Number(f[0])+10)%10;if(k&&[...v].every((c,i)=>(Number(c)-Number(f[i])+10)%10===k))return 'NEW_NUMBER_SECRET_TRANSFORM';}
-    // r17: a secret value offset by a public / pinned value the reader also has (v = s + p, s - p, p - s): v and p give s back
-    // (r17 ext) the operand may also be another number of the same request; and a product / quotient with an operand >= 2
+    // a secret value offset by a public / pinned value the reader also has (v = s + p, s - p, p - s): v and p give s back
+    // the operand may also be another number of the same request; and a product / quotient with an operand >= 2
     if(OFF&&/^[1-9]\d{2,8}$/.test(v)){const n=Number(v);const own=OWN.filter(x=>x!==n);
       for(const p of new Set([...PN,...own])){if(p>=10&&(SN.has(n-p)||SN.has(n+p)||SN.has(p-n)))return 'NEW_NUMBER_SECRET_OFFSET';   // offsets: operand >= 2 digits
         if(p>=2&&(n%p===0&&SN.has(n/p)||SN.has(n*p)))return 'NEW_NUMBER_SECRET_OFFSET';}
-      // (r17 two operands) two numbers WRITTEN IN THE SAME BODY (public, pinned or new; each >= 2 digits for a sum / difference,
+      // two numbers WRITTEN IN THE SAME BODY (public, pinned or new; each >= 2 digits for a sum / difference,
       // a factor >= 2 for a product) combined with a secret: v = s ± p ± q, or v = s × p ± q
       // Solved for the second operand (q follows from s, v and p), so the cost is linear in the body's numbers, not quadratic:
       // s = ±v ± p ± q  <=>  q = |s ∓ v ∓ p|;  v = s × p ± q  <=>  q = |v − s × p|  (p, q distinct numbers of the body other than v)
@@ -465,7 +465,7 @@ export function disguisedHit(values,{secret,pub=new Set(),carriers=[],offset=tru
   return null;
 }
 
-// ---- r17 fix 2 (ATLAS 11/23 21:58, option B+F): exact public IDs ----
+// exact public IDs ----
 /** an ID: ASCII, a >=2-letter head, one or more '-' parts, at least one digit (NEWS-U954, ISO-9001). */
 export const ID_SHAPE=/^[A-Za-z]{2,}(?:-[A-Za-z0-9]+)+$/;
 export const idShapeOk=(id)=>typeof id==='string'&&id.length<=40&&ID_SHAPE.test(id)&&/\d/.test(id);

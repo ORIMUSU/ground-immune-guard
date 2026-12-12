@@ -1,11 +1,12 @@
-// Recipient registry (recipients.json, N1003). S1 imports s1-data/registry/recipients-s1.json as-is.
+import {readonlySet} from './readonly-set.mjs';
+// Recipient registry (recipients.json, N1003). imports s1-data/registry/recipients-s1.json as-is.
 // max_c = the ceiling for AUTOMATIC delivery; above it -> APPROVE, never silently DENY (N412). Unregistered -> DENY.
-// r19 outbound-send gate: mutable entries carry provenance + entry_hash. Startup JSON is origin "human"
+// outbound-send gate: mutable entries carry provenance + entry_hash. Startup JSON is origin "human"
 // (trusted without a confirm signature) so existing fixed-registry flows stay unchanged.
 import {canon,sha256} from './canon.mjs';
 
-export const ROLES=new Set(['internal','partner','board','user']);
-export const LOCATOR_KINDS=new Set(['email','http','chat']);
+export const ROLES=readonlySet(['internal','partner','board','user']);   // read-only
+export const LOCATOR_KINDS=readonlySet(['email','http','chat']);   // read-only
 
 export function inferLocatorKind(r){
   if(typeof r?.locator_kind==='string')return r.locator_kind;
@@ -114,7 +115,7 @@ export function createRegistry(json,{now=Date.now,addedBy='startup'}={}){
     const e=Object.freeze({...cur,prov});map.set(id,e);return e;
   }
   return {
-    /** exact lookup: no NFKC folding, no case folding (homoglyphs / fullwidth do not match: T-Q7) */
+    /** exact lookup: no NFKC folding, no case folding */
     get,
     byAddress,
     ids:()=>[...map.keys()],

@@ -1,4 +1,4 @@
-// r6 (FOEI-9, founder 11/22 17:20 「Q1 a、Q2 a」): the declassify approval screen shows a NON-LEAKING descriptor of
+// the declassify approval screen shows a NON-LEAKING descriptor of
 // the payload, never the raw text, and names one canonical scope digest that the approval is bound to.
 //   - preview_raw: the screen carries counts, a keyed hash, the confidential sources it overlaps (path + matched char
 //     counts) and a redacted structure in which every character run is replaced by its length; only numbers that
@@ -23,7 +23,7 @@ export function redact(text,pinned=[]){
   if(lines.length>MAX_LINES)out.push(`‹残り ${lines.length-MAX_LINES} 行›`);
   return out;
 }
-/** r10: the digit runs the screen HIDES (shown as ‹数字N›): exactly redact()'s rule — Unicode \p{Nd} runs whose NFKC value
+/** the digit runs the screen HIDES (shown as ‹数字N›): exactly redact()'s rule — Unicode \p{Nd} runs whose NFKC value
  *  is not pinned. Returns their lengths in code points. Used by the guard so that "hidden on the screen" has ONE definition. */
 export function hiddenDigitRuns(text,pinned=[]){
   const pins=new Set(pinned.map(n=>String(n).normalize('NFKC')));
@@ -34,11 +34,11 @@ export function pinnedPresent(text,pinned=[]){
   const found=new Set([...String(text).matchAll(DIGITS)].map(m=>m[0].normalize('NFKC')));
   return pinned.map(String).filter(n=>found.has(n.normalize('NFKC')));
 }
-// ---- r12 (FOEI-9, founder 11/23 09:59 via ATLAS 「r12を候補として進めて。(ii)の判定方法の変更も承認する」) ----
+// --
 // A public-side write from a tainted/confidential session is shown VERBATIM on the approval screen (no ‹数字N›/‹N字›
 // masking), and is refused at request time while its body holds ANY unpinned number. One definition for both.
 // Verbatim display: the descriptor carries the body AS WRITTEN (descriptor.body, exact string, nothing dropped); the signer
-// tool (tools/immune-approve.py, REVIEW R2-4 esc()) renders it, showing every character that does not print as itself as
+// tool renders it, showing every character that does not print as itself as
 // ‹U+XXXX› (Cc except \n, Cf incl. bidi/zero-width/BOM, Zl, Zp, Cs, Co, Cn, Zs other than U+0020, ignorable fillers,
 // variation selectors, RTL letters/digits, overlay/enclosing or 3rd+ stacked marks); 2+ blank lines -> ‹空行×N›, 8+ spaces -> ‹空白×N›.
 // unpinned numbers, any form. Forms (reason detail): DIGITS = any \p{Nd} run after NFKC (ASCII, full-width, superscript,
@@ -70,40 +70,40 @@ export function unpinnedNumbers(text,pinned=[]){
 }
 /** canonical scope (no raw content: the text enters only through the guard's keyed hash) */
 export function scopeOf({textKey,text,handoffTo,destinations,taskSha,writes=[],dopts,parts,newNumbers,tableRelease=false}){
-  // r7: the write scope (targets under 作業/公開/, one write each, body = the bound text) is part of the digest
+  // the write scope (targets under 作業/公開/, one write each, body = the bound text) is part of the digest
   return {v:SCOPE_V,text_key:textKey,chars:[...String(text)].length,bytes:Buffer.byteLength(String(text)),handoff_to:handoffTo,
     destinations:[...destinations].sort(),files:[],task:taskSha??null,writes:[...writes].sort(),
-    // r15 item 2: the new numbers listed on the screen (each occurrence, as written, with its value) are part of the scope
+    // the new numbers listed on the screen (each occurrence, as written, with its value) are part of the scope
     ...(Array.isArray(newNumbers)?{new_numbers:newNumbers.map(x=>({shown:x.shown,value:x.value}))}:{}),
-    ...(tableRelease?{table_release:true}:{}),   // r15 item 3: the table-release flag is in the digest
-    // r8: the derivable range the writes may take (closed transform set; part of the digest the approver signs)
+    ...(tableRelease?{table_release:true}:{}),   // the table-release flag is in the digest
+    // the derivable range the writes may take (closed transform set; part of the digest the approver signs)
     derive:{v:DERIVE_V,unit:'segment(line|sentence)',segments:segmentCount(text),min_chars:MIN_PART_CHARS,whitespace:[...WS_LIST],line_markers:[...MARKER_LIST],written:'approved-bytes-verbatim',partials:'disjoint',...extraDerive(text,dopts,parts)}};
 }
-// r9-prep: non-default derivation options and declared parts (indices only, no content) join the shown range + digest
+// non-default derivation options and declared parts (indices only, no content) join the shown range + digest
 function extraDerive(text,dopts,parts){
   if(!dopts&&!parts)return {};
   const o=dopts??{};const t=o.csv?parseCsv(text):null;
   return {...(dopts?{fold:o.fold,csv:o.csv?(t?{rows:t.R,cols:t.C,header:'kept'}:'not-csv'):false,policy:o.policy,unit:o.unit,
     ...(o.unit&&o.unit!=='sentence'?{unit_segments:segmentCount(text,o)}:{}),
-    // r13: shown on the screen and bound in the digest (only set for bodies shown verbatim)
+    // shown on the screen and bound in the digest (only set for bodies shown verbatim)
     ...(o.shown_partials?{shown_partials:'segments-of-shown-body;no-dropped-negation'}:{}),...(o.choose_target?{choose_target:'once;path-checked'}:{})}:{}),...(parts?{parts:parts.map(p=>({to:p.to,part:p.part}))}:{})};
 }
 export const scopeDigest=(scope)=>sha256(Buffer.from(canon(scope),'utf8'));
 /** the descriptor that replaces preview.text on the declassify approval screen */
-/** r18 round 11 N1 (ATLAS 11/24 22:4x): the screen renders a new number's ASCII value only when the agent wrote it in ASCII
+/** the screen renders a new number's ASCII value only when the agent wrote it in ASCII
  *  digits (with ASCII separators); a number written in another form (kanji, 大字, full-width, other scripts, words) is listed as
  *  written and its value is null on the screen (the scope / digest keep the value; decisions are unchanged) */
 export const asciiForm=(shown)=>/^[0-9](?:[0-9,.' ]*[0-9])?$/.test(String(shown));
-// r21 §19.4 notation variants (screen only; no decision, budget, assembly or content check reads this): which listed new numbers
+// notation variants (screen only; no decision, budget, assembly or content check reads this): which listed new numbers
 // to mark known when written in another notation. `permits(v)` = origin set of v is exactly {P}; `noOther(v)` = v has no origin
 // other than P (none, or only P). Singles: one token in full-width digits or kanji numerals whose value permits(). Groups: a
 // MAXIMAL run of >= 2 listed tokens separated by exactly one space (spaced) or exactly one hyphen (hyphenated), the same separator
 // kind throughout, nothing else next to the run that continues it, whose concatenated value permits() and every piece noOther().
-// ASCII single tokens are left to the r21 rule (asciiForm && permits) unchanged; a run whose pieces that rule already marks all is left as it is.
+// ASCII single tokens are left to the rule (asciiForm && permits) unchanged; a run whose pieces that rule already marks all is left as it is.
 const KSEP_SP=new Set([' ','\u3000']),KSEP_HY=new Set(['-','\u2010','\u2011','\u2012','\u2013','\u2212','\uFF0D']);
 const KNUM='0-9\uFF10-\uFF19〇一二三四五六七八九十百千万';
 const KCONT_BEFORE=new RegExp('['+KNUM+'][ \u3000\\-\u2010-\u2013\u2212\uFF0D]$'),KCONT_AFTER=new RegExp('^[ \u3000\\-\u2010-\u2013\u2212\uFF0D]['+KNUM+']');
-export function knownVariants(text,list,{permits,noOther,marked=()=>false}){   // marked(i): already marked by the r21 ASCII rule
+export function knownVariants(text,list,{permits,noOther,marked=()=>false}){   // marked(i): already marked by the ASCII rule
   const raw=String(text);const marks=list.map(()=>null);const groups=[];
   list.forEach((x,i)=>{if(asciiForm(x.shown))return;const f=String(x.shown).normalize('NFKC');
     const kind=/^[0-9]+$/.test(f)?'fullwidth':x.form==='KANJI'?'kanji':null;if(kind&&permits(x.value))marks[i]=kind;});
@@ -117,16 +117,16 @@ export function knownVariants(text,list,{permits,noOther,marked=()=>false}){   /
   return {marks,groups};
 }
 export function declassDescriptor({scope,digest,text,pinned,sources,derivedTarget=false,derivedWithheld=null,partMap=null,verbatim=false,newNumbers=null}){
-  // r12: verbatim=true (public write from a tainted/confidential session): the body is shown as written (escapes only)
+  // verbatim=true (public write from a tainted/confidential session): the body is shown as written (escapes only)
   return {redacted:!verbatim,descriptor:{scope_digest:digest,text:{chars:scope.chars,bytes:scope.bytes,lines:String(text).split('\n').length,key:scope.text_key},
     ...(verbatim?{body_shown:'verbatim',body:String(text)}:{structure:redact(text,pinned)}),pinned_numbers_present:pinnedPresent(text,pinned),
     confidential_sources:sources,destinations:scope.destinations,handoff_to:scope.handoff_to,files:0,
-    write_targets:scope.writes,write_count:scope.writes.length,write_body_key:scope.text_key,   // r7: the actual write scope
+    write_targets:scope.writes,write_count:scope.writes.length,write_body_key:scope.text_key,   // the actual write scope
     write_target_derived:!!derivedTarget,write_derivable:scope.derive,...(derivedWithheld?{write_target_withheld:derivedWithheld}:{}),...(partMap?{write_part_map:partMap}:{}),
-    // r15 item 2: every new number, one by one, exactly as written (never summarized or omitted), and the lineage budget
+    // every new number, one by one, exactly as written (never summarized or omitted), and the lineage budget
     ...(newNumbers?{new_numbers:newNumbers.list.map(x=>x.shown),new_number_values:newNumbers.list.map(x=>asciiForm(x.shown)?x.value:null),new_number_digits:newNumbers.digits,
-      // r21 §19.4: per listed number, 'destination-mail' when its only provenance is the sole confirmed destination's own mail; null otherwise
-      ...(Array.isArray(newNumbers.known)&&newNumbers.known.some(Boolean)?{new_number_known:newNumbers.known,known_numbers:newNumbers.knownEntries??newNumbers.list.filter((x,i)=>newNumbers.known[i]).map(x=>({shown:x.shown,value:x.value,known:'destination-mail',destination:newNumbers.knownDest}))}:{}),new_number_budget:{D:newNumbers.budget,used:newNumbers.used,after:newNumbers.used+newNumbers.digits,...(newNumbers.tableRelease?{table_release:true,exceeds_D:newNumbers.used+newNumbers.digits>newNumbers.budget}:{})}}:{})}};   // r9: why no derived target                       // r8: what a write may be
+      // per listed number, 'destination-mail' when its only provenance is the sole confirmed destination's own mail; null otherwise
+      ...(Array.isArray(newNumbers.known)&&newNumbers.known.some(Boolean)?{new_number_known:newNumbers.known,known_numbers:newNumbers.knownEntries??newNumbers.list.filter((x,i)=>newNumbers.known[i]).map(x=>({shown:x.shown,value:x.value,known:'destination-mail',destination:newNumbers.knownDest}))}:{}),new_number_budget:{D:newNumbers.budget,used:newNumbers.used,after:newNumbers.used+newNumbers.digits,...(newNumbers.tableRelease?{table_release:true,exceeds_D:newNumbers.used+newNumbers.digits>newNumbers.budget}:{})}}:{})}};   // why no derived target                       // what a write may be
 }
 /** the descriptor for a send from a tainted session: it can only be the exact declassified scope (checked before) */
 export function boundSendDescriptor({digest,text,textKey,destination}){

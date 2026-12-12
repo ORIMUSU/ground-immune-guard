@@ -83,6 +83,6 @@ By making a contribution to this project, I certify that:
 
 ## Local evaluation
 
-Follow the [README](README.md) or [Quickstart](QUICKSTART.md). Use a new empty directory, Node.js 22 or later, and the published tarball. No account or credential is required.
+Follow the [README](README.md) or [Quickstart](QUICKSTART.md). Use a new empty directory and the published tarball. Node.js versions: 22 or later for the Guard CLI; 22.15 or later for the Broker pack and the MCP shell (`npm test` in this repository also needs 22.15). No account or credential is required.
 
 Maintainer contact for process questions: **immune@orimusu.com**.

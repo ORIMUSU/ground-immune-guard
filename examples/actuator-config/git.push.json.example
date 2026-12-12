@@ -1,0 +1,7 @@
+{
+  "bare": "/srv/guard-broker/remote.git",
+  "work": "/srv/guard-broker/push-work.git",
+  "refs": ["refs/heads/main", "refs/heads/feature/docs-sync", "refs/heads/feature/changelog"],
+  "logged_refs": ["refs/heads/feature/*"],
+  "protected_refs": ["refs/heads/staging"]
+}

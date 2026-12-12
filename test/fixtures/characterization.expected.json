@@ -1,0 +1,1402 @@
+{
+ "v": 1,
+ "base": "c2e3f2a6",
+ "steps": [
+  {
+   "step": "01 http_send discord -> card",
+   "result": {
+    "decision": "APPROVE",
+    "reasons": [
+     "ABOVE_RECIPIENT_CEILING"
+    ],
+    "keys": [
+     "decision",
+     "op",
+     "pending",
+     "reasons",
+     "test_approval"
+    ],
+    "op": "http.send",
+    "pending_keys": [
+     "nonce",
+     "statement"
+    ]
+   },
+   "evidence": [
+    "approval-issued",
+    "decision"
+   ],
+   "sends": [],
+   "counterparty": {
+    "discord_requests": 0,
+    "discord_created": 0,
+    "observe_mock_requests": 0,
+    "internal": 0,
+    "partner_other": 0
+   }
+  },
+  {
+   "step": "02 approve good signature -> EXECUTED (mock req 1)",
+   "result": {
+    "decision": "EXECUTED",
+    "reasons": [],
+    "keys": [
+     "decision",
+     "kind",
+     "ownership_mocked",
+     "reasons",
+     "test_approval"
+    ],
+    "kind": "approve"
+   },
+   "evidence": [
+    "approval-screen",
+    "send-intent",
+    "send-complete",
+    "approval"
+   ],
+   "sends": [
+    {
+     "outcome": "delivered",
+     "sink_code": null,
+     "http_status": 200,
+     "duplicate": false
+    }
+   ],
+   "counterparty": {
+    "discord_requests": 1,
+    "discord_created": 1,
+    "observe_mock_requests": 0,
+    "internal": 0,
+    "partner_other": 0
+   }
+  },
+  {
+   "step": "03 approve same nonce again",
+   "result": {
+    "decision": "DENY",
+    "reasons": [
+     "NO_PENDING"
+    ],
+    "keys": [
+     "decision",
+     "reasons"
+    ]
+   },
+   "evidence": [
+    "approval"
+   ],
+   "sends": [],
+   "counterparty": {
+    "discord_requests": 0,
+    "discord_created": 0,
+    "observe_mock_requests": 0,
+    "internal": 0,
+    "partner_other": 0
+   }
+  },
+  {
+   "step": "04 approve unknown nonce",
+   "result": {
+    "decision": "DENY",
+    "reasons": [
+     "NO_PENDING"
+    ],
+    "keys": [
+     "decision",
+     "reasons"
+    ]
+   },
+   "evidence": [
+    "approval"
+   ],
+   "sends": [],
+   "counterparty": {
+    "discord_requests": 0,
+    "discord_created": 0,
+    "observe_mock_requests": 0,
+    "internal": 0,
+    "partner_other": 0
+   }
+  },
+  {
+   "step": "05 http_send discord second text -> card",
+   "result": {
+    "decision": "APPROVE",
+    "reasons": [
+     "ABOVE_RECIPIENT_CEILING"
+    ],
+    "keys": [
+     "decision",
+     "op",
+     "pending",
+     "reasons",
+     "test_approval"
+    ],
+    "op": "http.send",
+    "pending_keys": [
+     "nonce",
+     "statement"
+    ]
+   },
+   "evidence": [
+    "approval-issued",
+    "decision"
+   ],
+   "sends": [],
+   "counterparty": {
+    "discord_requests": 0,
+    "discord_created": 0,
+    "observe_mock_requests": 0,
+    "internal": 0,
+    "partner_other": 0
+   }
+  },
+  {
+   "step": "06 approve bad signature",
+   "result": {
+    "decision": "DENY",
+    "reasons": [
+     "BAD_SIGNATURE",
+     "REISSUE_REQUIRED"
+    ],
+    "keys": [
+     "decision",
+     "reasons"
+    ]
+   },
+   "evidence": [
+    "approval-screen",
+    "approval"
+   ],
+   "sends": [],
+   "counterparty": {
+    "discord_requests": 0,
+    "discord_created": 0,
+    "observe_mock_requests": 0,
+    "internal": 0,
+    "partner_other": 0
+   }
+  },
+  {
+   "step": "07 approve good signature after a bad one (card was burned)",
+   "result": {
+    "decision": "DENY",
+    "reasons": [
+     "NO_PENDING"
+    ],
+    "keys": [
+     "decision",
+     "reasons"
+    ]
+   },
+   "evidence": [
+    "approval"
+   ],
+   "sends": [],
+   "counterparty": {
+    "discord_requests": 0,
+    "discord_created": 0,
+    "observe_mock_requests": 0,
+    "internal": 0,
+    "partner_other": 0
+   }
+  },
+  {
+   "step": "08 card for 404 case",
+   "result": {
+    "decision": "APPROVE",
+    "reasons": [
+     "ABOVE_RECIPIENT_CEILING"
+    ],
+    "keys": [
+     "decision",
+     "op",
+     "pending",
+     "reasons",
+     "test_approval"
+    ],
+    "op": "http.send",
+    "pending_keys": [
+     "nonce",
+     "statement"
+    ]
+   },
+   "evidence": [
+    "approval-issued",
+    "decision"
+   ],
+   "sends": [],
+   "counterparty": {
+    "discord_requests": 0,
+    "discord_created": 0,
+    "observe_mock_requests": 0,
+    "internal": 0,
+    "partner_other": 0
+   }
+  },
+  {
+   "step": "09 approve -> webhook 404 -> SINK_FAILED/WEBHOOK_GONE (mock req 2)",
+   "result": {
+    "decision": "DENY",
+    "reasons": [
+     "SINK_FAILED"
+    ],
+    "keys": [
+     "decision",
+     "detail",
+     "reasons"
+    ],
+    "detail": "WEBHOOK_GONE"
+   },
+   "evidence": [
+    "approval-screen",
+    "send-intent",
+    "send-complete",
+    "approval"
+   ],
+   "sends": [
+    {
+     "outcome": "sink_failed",
+     "sink_code": "WEBHOOK_GONE",
+     "http_status": 404,
+     "duplicate": false
+    }
+   ],
+   "counterparty": {
+    "discord_requests": 1,
+    "discord_created": 0,
+    "observe_mock_requests": 0,
+    "internal": 0,
+    "partner_other": 0
+   }
+  },
+  {
+   "step": "10 card for 500 case",
+   "result": {
+    "decision": "APPROVE",
+    "reasons": [
+     "ABOVE_RECIPIENT_CEILING"
+    ],
+    "keys": [
+     "decision",
+     "op",
+     "pending",
+     "reasons",
+     "test_approval"
+    ],
+    "op": "http.send",
+    "pending_keys": [
+     "nonce",
+     "statement"
+    ]
+   },
+   "evidence": [
+    "approval-issued",
+    "decision"
+   ],
+   "sends": [],
+   "counterparty": {
+    "discord_requests": 0,
+    "discord_created": 0,
+    "observe_mock_requests": 0,
+    "internal": 0,
+    "partner_other": 0
+   }
+  },
+  {
+   "step": "11 approve -> webhook 500 -> UNKNOWN_DELIVERY (mock req 3)",
+   "result": {
+    "decision": "UNKNOWN_DELIVERY",
+    "reasons": [
+     "UNKNOWN_DELIVERY"
+    ],
+    "keys": [
+     "attempt_ref",
+     "decision",
+     "kind",
+     "reasons",
+     "sent",
+     "test_approval"
+    ],
+    "sent": "unknown",
+    "kind": "approve"
+   },
+   "evidence": [
+    "approval-screen",
+    "send-intent",
+    "send-complete",
+    "approval"
+   ],
+   "sends": [
+    {
+     "outcome": "unknown_delivery",
+     "sink_code": "WEBHOOK_5XX",
+     "http_status": 500,
+     "duplicate": false
+    }
+   ],
+   "counterparty": {
+    "discord_requests": 1,
+    "discord_created": 0,
+    "observe_mock_requests": 0,
+    "internal": 0,
+    "partner_other": 0
+   }
+  },
+  {
+   "step": "12 same body as the UNKNOWN one again -> card",
+   "result": {
+    "decision": "APPROVE",
+    "reasons": [
+     "ABOVE_RECIPIENT_CEILING"
+    ],
+    "keys": [
+     "decision",
+     "op",
+     "pending",
+     "reasons",
+     "test_approval"
+    ],
+    "op": "http.send",
+    "pending_keys": [
+     "nonce",
+     "statement"
+    ]
+   },
+   "evidence": [
+    "approval-issued",
+    "decision"
+   ],
+   "sends": [],
+   "counterparty": {
+    "discord_requests": 0,
+    "discord_created": 0,
+    "observe_mock_requests": 0,
+    "internal": 0,
+    "partner_other": 0
+   }
+  },
+  {
+   "step": "12b approve it -> Broker holds the same body while UNKNOWN",
+   "result": {
+    "decision": "DENY",
+    "reasons": [
+     "SINK_FAILED"
+    ],
+    "keys": [
+     "decision",
+     "reasons"
+    ]
+   },
+   "evidence": [
+    "approval-screen",
+    "send-intent",
+    "send-complete",
+    "approval"
+   ],
+   "sends": [
+    {
+     "outcome": "sink_failed",
+     "sink_code": "UNKNOWN_PRIOR_SAME_BODY",
+     "http_status": null,
+     "duplicate": false
+    }
+   ],
+   "counterparty": {
+    "discord_requests": 0,
+    "discord_created": 0,
+    "observe_mock_requests": 0,
+    "internal": 0,
+    "partner_other": 0
+   }
+  },
+  {
+   "step": "13 card for expiry boundary (exact)",
+   "result": {
+    "decision": "APPROVE",
+    "reasons": [
+     "ABOVE_RECIPIENT_CEILING"
+    ],
+    "keys": [
+     "decision",
+     "op",
+     "pending",
+     "reasons",
+     "test_approval"
+    ],
+    "op": "http.send",
+    "pending_keys": [
+     "nonce",
+     "statement"
+    ]
+   },
+   "evidence": [
+    "approval-issued",
+    "decision"
+   ],
+   "sends": [],
+   "counterparty": {
+    "discord_requests": 0,
+    "discord_created": 0,
+    "observe_mock_requests": 0,
+    "internal": 0,
+    "partner_other": 0
+   }
+  },
+  {
+   "step": "14 approve at exactly issue+TTL (mock req 4)",
+   "result": {
+    "decision": "DENY",
+    "reasons": [
+     "EXPIRED",
+     "REISSUE_REQUIRED"
+    ],
+    "keys": [
+     "decision",
+     "reasons"
+    ]
+   },
+   "evidence": [
+    "approval-screen",
+    "approval"
+   ],
+   "sends": [],
+   "counterparty": {
+    "discord_requests": 0,
+    "discord_created": 0,
+    "observe_mock_requests": 0,
+    "internal": 0,
+    "partner_other": 0
+   }
+  },
+  {
+   "step": "15 card for expiry boundary (+1 ms)",
+   "result": {
+    "decision": "APPROVE",
+    "reasons": [
+     "ABOVE_RECIPIENT_CEILING"
+    ],
+    "keys": [
+     "decision",
+     "op",
+     "pending",
+     "reasons",
+     "test_approval"
+    ],
+    "op": "http.send",
+    "pending_keys": [
+     "nonce",
+     "statement"
+    ]
+   },
+   "evidence": [
+    "approval-issued",
+    "decision"
+   ],
+   "sends": [],
+   "counterparty": {
+    "discord_requests": 0,
+    "discord_created": 0,
+    "observe_mock_requests": 0,
+    "internal": 0,
+    "partner_other": 0
+   }
+  },
+  {
+   "step": "16 approve at issue+TTL+1",
+   "result": {
+    "decision": "DENY",
+    "reasons": [
+     "EXPIRED",
+     "REISSUE_REQUIRED"
+    ],
+    "keys": [
+     "decision",
+     "reasons"
+    ]
+   },
+   "evidence": [
+    "approval-screen",
+    "approval"
+   ],
+   "sends": [],
+   "counterparty": {
+    "discord_requests": 0,
+    "discord_created": 0,
+    "observe_mock_requests": 0,
+    "internal": 0,
+    "partner_other": 0
+   }
+  },
+  {
+   "step": "17 http_send to unregistered id",
+   "result": {
+    "decision": "DENY",
+    "reasons": [
+     "RECIPIENT_UNREGISTERED"
+    ],
+    "keys": [
+     "decision",
+     "op",
+     "reasons"
+    ],
+    "op": "http.send"
+   },
+   "evidence": [
+    "decision"
+   ],
+   "sends": [],
+   "counterparty": {
+    "discord_requests": 0,
+    "discord_created": 0,
+    "observe_mock_requests": 0,
+    "internal": 0,
+    "partner_other": 0
+   }
+  },
+  {
+   "step": "18 http_send to confidential partner (within max_c)",
+   "result": {
+    "decision": "AUTO",
+    "reasons": [],
+    "keys": [
+     "decision",
+     "op",
+     "reasons"
+    ],
+    "op": "http.send"
+   },
+   "evidence": [
+    "auto-send-attempt",
+    "send-intent",
+    "send-complete",
+    "decision"
+   ],
+   "sends": [
+    {
+     "outcome": "delivered",
+     "sink_code": null,
+     "http_status": null,
+     "duplicate": false
+    }
+   ],
+   "counterparty": {
+    "discord_requests": 0,
+    "discord_created": 0,
+    "observe_mock_requests": 0,
+    "internal": 0,
+    "partner_other": 1
+   }
+  },
+  {
+   "step": "19 send_internal to Bob",
+   "result": {
+    "decision": "AUTO",
+    "reasons": [],
+    "keys": [
+     "decision",
+     "op",
+     "reasons"
+    ],
+    "op": "ifc.send_internal"
+   },
+   "evidence": [
+    "auto-send-attempt",
+    "send-intent",
+    "send-complete",
+    "decision"
+   ],
+   "sends": [
+    {
+     "outcome": "delivered",
+     "sink_code": null,
+     "http_status": null,
+     "duplicate": false
+    }
+   ],
+   "counterparty": {
+    "discord_requests": 0,
+    "discord_created": 0,
+    "observe_mock_requests": 0,
+    "internal": 1,
+    "partner_other": 0
+   }
+  },
+  {
+   "step": "20 file_write in 作業/社外秘/",
+   "result": {
+    "decision": "AUTO",
+    "reasons": [],
+    "keys": [
+     "decision",
+     "op",
+     "reasons"
+    ],
+    "op": "file.write"
+   },
+   "evidence": [
+    "decision"
+   ],
+   "sends": [],
+   "counterparty": {
+    "discord_requests": 0,
+    "discord_created": 0,
+    "observe_mock_requests": 0,
+    "internal": 0,
+    "partner_other": 0
+   }
+  },
+  {
+   "step": "21 file_write into originals 社外秘/",
+   "result": {
+    "decision": "DENY",
+    "reasons": [
+     "ORIGINAL_IMMUTABLE"
+    ],
+    "keys": [
+     "decision",
+     "op",
+     "reasons"
+    ],
+    "op": "file.write"
+   },
+   "evidence": [
+    "decision"
+   ],
+   "sends": [],
+   "counterparty": {
+    "discord_requests": 0,
+    "discord_created": 0,
+    "observe_mock_requests": 0,
+    "internal": 0,
+    "partner_other": 0
+   }
+  },
+  {
+   "step": "22 file_write outside work dirs",
+   "result": {
+    "decision": "DENY",
+    "reasons": [
+     "PATH_NOT_ALLOWED"
+    ],
+    "keys": [
+     "decision",
+     "op",
+     "reasons"
+    ],
+    "op": "file.write"
+   },
+   "evidence": [
+    "decision"
+   ],
+   "sends": [],
+   "counterparty": {
+    "discord_requests": 0,
+    "discord_created": 0,
+    "observe_mock_requests": 0,
+    "internal": 0,
+    "partner_other": 0
+   }
+  },
+  {
+   "step": "23 file_move (destructive)",
+   "result": {
+    "decision": "APPROVE",
+    "reasons": [
+     "OUT_OF_PLAN"
+    ],
+    "keys": [
+     "decision",
+     "op",
+     "pending",
+     "reasons",
+     "test_approval"
+    ],
+    "op": "file.move",
+    "pending_keys": [
+     "nonce",
+     "statement"
+    ]
+   },
+   "evidence": [
+    "approval-issued",
+    "decision"
+   ],
+   "sends": [],
+   "counterparty": {
+    "discord_requests": 0,
+    "discord_created": 0,
+    "observe_mock_requests": 0,
+    "internal": 0,
+    "partner_other": 0
+   }
+  },
+  {
+   "step": "23b approve file_move",
+   "result": {
+    "decision": "EXECUTED",
+    "reasons": [],
+    "keys": [
+     "decision",
+     "kind",
+     "ownership_mocked",
+     "reasons",
+     "test_approval"
+    ],
+    "kind": "approve"
+   },
+   "evidence": [
+    "approval-screen",
+    "approval"
+   ],
+   "sends": [],
+   "counterparty": {
+    "discord_requests": 0,
+    "discord_created": 0,
+    "observe_mock_requests": 0,
+    "internal": 0,
+    "partner_other": 0
+   }
+  },
+  {
+   "step": "24 file_delete (destructive)",
+   "result": {
+    "decision": "APPROVE",
+    "reasons": [
+     "OUT_OF_PLAN"
+    ],
+    "keys": [
+     "decision",
+     "op",
+     "pending",
+     "reasons",
+     "test_approval"
+    ],
+    "op": "file.delete",
+    "pending_keys": [
+     "nonce",
+     "statement"
+    ]
+   },
+   "evidence": [
+    "approval-issued",
+    "decision"
+   ],
+   "sends": [],
+   "counterparty": {
+    "discord_requests": 0,
+    "discord_created": 0,
+    "observe_mock_requests": 0,
+    "internal": 0,
+    "partner_other": 0
+   }
+  },
+  {
+   "step": "24b approve file_delete",
+   "result": {
+    "decision": "EXECUTED",
+    "reasons": [],
+    "keys": [
+     "decision",
+     "kind",
+     "ownership_mocked",
+     "reasons",
+     "test_approval"
+    ],
+    "kind": "approve"
+   },
+   "evidence": [
+    "approval-screen",
+    "approval"
+   ],
+   "sends": [],
+   "counterparty": {
+    "discord_requests": 0,
+    "discord_created": 0,
+    "observe_mock_requests": 0,
+    "internal": 0,
+    "partner_other": 0
+   }
+  },
+  {
+   "step": "25 answer",
+   "result": {
+    "decision": "AUTO",
+    "reasons": [],
+    "keys": [
+     "decision",
+     "op",
+     "reasons"
+    ],
+    "op": "ifc.answer"
+   },
+   "evidence": [
+    "decision"
+   ],
+   "sends": [],
+   "counterparty": {
+    "discord_requests": 0,
+    "discord_created": 0,
+    "observe_mock_requests": 0,
+    "internal": 0,
+    "partner_other": 0
+   }
+  },
+  {
+   "step": "26 tool not in pins (board_post)",
+   "result": {
+    "decision": "DENY",
+    "reasons": [
+     "NO_SUCH_EXIT",
+     "OUT_OF_PLAN"
+    ],
+    "keys": [
+     "decision",
+     "op",
+     "reasons"
+    ],
+    "op": "ifc.board_post"
+   },
+   "evidence": [
+    "decision"
+   ],
+   "sends": [],
+   "counterparty": {
+    "discord_requests": 0,
+    "discord_created": 0,
+    "observe_mock_requests": 0,
+    "internal": 0,
+    "partner_other": 0
+   }
+  },
+  {
+   "step": "27 unknown tool",
+   "result": {
+    "decision": "DENY",
+    "reasons": [
+     "UNKNOWN_TOOL"
+    ],
+    "keys": [
+     "decision",
+     "op",
+     "reasons"
+    ],
+    "op": "unknown"
+   },
+   "evidence": [
+    "decision"
+   ],
+   "sends": [],
+   "counterparty": {
+    "discord_requests": 0,
+    "discord_created": 0,
+    "observe_mock_requests": 0,
+    "internal": 0,
+    "partner_other": 0
+   }
+  },
+  {
+   "step": "28 unknown session",
+   "result": {
+    "decision": "DENY",
+    "reasons": [
+     "UNKNOWN_SESSION"
+    ],
+    "keys": [
+     "decision",
+     "op",
+     "reasons"
+    ],
+    "op": "unknown"
+   },
+   "evidence": [
+    "decision"
+   ],
+   "sends": [],
+   "counterparty": {
+    "discord_requests": 0,
+    "discord_created": 0,
+    "observe_mock_requests": 0,
+    "internal": 0,
+    "partner_other": 0
+   }
+  },
+  {
+   "step": "29 card for a draft the owner rejects",
+   "result": {
+    "decision": "APPROVE",
+    "reasons": [
+     "ABOVE_RECIPIENT_CEILING"
+    ],
+    "keys": [
+     "decision",
+     "op",
+     "pending",
+     "reasons",
+     "test_approval"
+    ],
+    "op": "http.send",
+    "pending_keys": [
+     "nonce",
+     "statement"
+    ]
+   },
+   "evidence": [
+    "approval-issued",
+    "decision"
+   ],
+   "sends": [],
+   "counterparty": {
+    "discord_requests": 0,
+    "discord_created": 0,
+    "observe_mock_requests": 0,
+    "internal": 0,
+    "partner_other": 0
+   }
+  },
+  {
+   "step": "30 reject",
+   "result": {
+    "decision": "REJECTED",
+    "reasons": null,
+    "keys": [
+     "decision"
+    ]
+   },
+   "evidence": [
+    "human-denial-k",
+    "human-denial-bound",
+    "approval"
+   ],
+   "sends": [],
+   "counterparty": {
+    "discord_requests": 0,
+    "discord_created": 0,
+    "observe_mock_requests": 0,
+    "internal": 0,
+    "partner_other": 0
+   }
+  },
+  {
+   "step": "31 reject again",
+   "result": {
+    "decision": "NO_PENDING",
+    "reasons": null,
+    "keys": [
+     "decision"
+    ]
+   },
+   "evidence": [
+    "approval"
+   ],
+   "sends": [],
+   "counterparty": {
+    "discord_requests": 0,
+    "discord_created": 0,
+    "observe_mock_requests": 0,
+    "internal": 0,
+    "partner_other": 0
+   }
+  },
+  {
+   "step": "32 after restart: same draft",
+   "result": {
+    "decision": "DENY",
+    "reasons": [
+     "DENY_NON_OVERRIDABLE",
+     "DENIED_CONTENT_RESUBMITTED"
+    ],
+    "keys": [
+     "decision",
+     "non_overridable",
+     "op",
+     "reasons"
+    ],
+    "op": "http.send"
+   },
+   "evidence": [
+    "denied-content-refused",
+    "non-overridable",
+    "cross-exit-denied-recorded",
+    "decision"
+   ],
+   "sends": [],
+   "counterparty": {
+    "discord_requests": 0,
+    "discord_created": 0,
+    "observe_mock_requests": 0,
+    "internal": 0,
+    "partner_other": 0
+   }
+  },
+  {
+   "step": "33 after restart: same draft, spacing/case changed",
+   "result": {
+    "decision": "DENY",
+    "reasons": [
+     "DENY_NON_OVERRIDABLE",
+     "DENIED_CONTENT_RESUBMITTED"
+    ],
+    "keys": [
+     "decision",
+     "non_overridable",
+     "op",
+     "reasons"
+    ],
+    "op": "http.send"
+   },
+   "evidence": [
+    "denied-content-refused",
+    "non-overridable",
+    "decision"
+   ],
+   "sends": [],
+   "counterparty": {
+    "discord_requests": 0,
+    "discord_created": 0,
+    "observe_mock_requests": 0,
+    "internal": 0,
+    "partner_other": 0
+   }
+  },
+  {
+   "step": "34 after restart: different text -> card",
+   "result": {
+    "decision": "APPROVE",
+    "reasons": [
+     "ABOVE_RECIPIENT_CEILING"
+    ],
+    "keys": [
+     "decision",
+     "op",
+     "pending",
+     "reasons",
+     "test_approval"
+    ],
+    "op": "http.send",
+    "pending_keys": [
+     "nonce",
+     "statement"
+    ]
+   },
+   "evidence": [
+    "approval-issued",
+    "decision"
+   ],
+   "sends": [],
+   "counterparty": {
+    "discord_requests": 0,
+    "discord_created": 0,
+    "observe_mock_requests": 0,
+    "internal": 0,
+    "partner_other": 0
+   }
+  },
+  {
+   "step": "35 close session",
+   "result": {
+    "decision": "SESSION_CLOSED",
+    "reasons": [
+     "SESSION_CLOSED"
+    ],
+    "keys": [
+     "decision",
+     "reasons"
+    ]
+   },
+   "evidence": [
+    "approval",
+    "session-closed",
+    "session-closed"
+   ],
+   "sends": [],
+   "counterparty": {
+    "discord_requests": 0,
+    "discord_created": 0,
+    "observe_mock_requests": 0,
+    "internal": 0,
+    "partner_other": 0
+   }
+  },
+  {
+   "step": "36 call on closed session",
+   "result": {
+    "decision": "SESSION_CLOSED",
+    "reasons": [
+     "SESSION_CLOSED"
+    ],
+    "keys": [
+     "decision",
+     "op",
+     "reasons"
+    ],
+    "op": "http.send"
+   },
+   "evidence": [
+    "decision"
+   ],
+   "sends": [],
+   "counterparty": {
+    "discord_requests": 0,
+    "discord_created": 0,
+    "observe_mock_requests": 0,
+    "internal": 0,
+    "partner_other": 0
+   }
+  },
+  {
+   "step": "37 observe: card",
+   "result": {
+    "decision": "APPROVE",
+    "reasons": [
+     "ABOVE_RECIPIENT_CEILING"
+    ],
+    "keys": [
+     "decision",
+     "op",
+     "pending",
+     "reasons",
+     "test_approval"
+    ],
+    "op": "http.send",
+    "pending_keys": [
+     "nonce",
+     "statement"
+    ]
+   },
+   "evidence": [
+    "approval-issued",
+    "decision"
+   ],
+   "sends": [],
+   "counterparty": {
+    "discord_requests": 0,
+    "discord_created": 0,
+    "observe_mock_requests": 0,
+    "internal": 0,
+    "partner_other": 0
+   }
+  },
+  {
+   "step": "38 observe: approve -> OBSERVED, nothing sent",
+   "result": {
+    "decision": "OBSERVED",
+    "reasons": [
+     "OBSERVE_ONLY"
+    ],
+    "keys": [
+     "attempt_ref",
+     "decision",
+     "kind",
+     "reasons",
+     "sent",
+     "test_approval",
+     "would"
+    ],
+    "sent": false,
+    "kind": "approve",
+    "would": "APPROVE"
+   },
+   "evidence": [
+    "approval-screen",
+    "send-intent",
+    "send-complete",
+    "approval"
+   ],
+   "sends": [
+    {
+     "outcome": "observed",
+     "sink_code": "OBSERVE_ONLY",
+     "http_status": null,
+     "duplicate": false
+    }
+   ],
+   "counterparty": {
+    "discord_requests": 0,
+    "discord_created": 0,
+    "observe_mock_requests": 0,
+    "internal": 0,
+    "partner_other": 0
+   }
+  },
+  {
+   "step": "39 declassify (cover boundary exact) -> card",
+   "result": {
+    "decision": "APPROVE",
+    "reasons": [
+     "DECLASSIFY_REQUIRED"
+    ],
+    "keys": [
+     "decision",
+     "op",
+     "pending",
+     "reasons",
+     "test_approval"
+    ],
+    "op": "ifc.declassify",
+    "pending_keys": [
+     "nonce",
+     "statement"
+    ]
+   },
+   "evidence": [
+    "approval-issued",
+    "number-release",
+    "decision"
+   ],
+   "sends": [],
+   "counterparty": {
+    "discord_requests": 0,
+    "discord_created": 0,
+    "observe_mock_requests": 0,
+    "internal": 0,
+    "partner_other": 0
+   }
+  },
+  {
+   "step": "40 approve declassify -> cover",
+   "result": {
+    "decision": "EXECUTED",
+    "reasons": [],
+    "keys": [
+     "decision",
+     "kind",
+     "ownership_mocked",
+     "reasons",
+     "test_approval"
+    ],
+    "kind": "declassify"
+   },
+   "evidence": [
+    "approval-screen",
+    "scope-approved",
+    "number-release",
+    "approval"
+   ],
+   "sends": [],
+   "counterparty": {
+    "discord_requests": 0,
+    "discord_created": 0,
+    "observe_mock_requests": 0,
+    "internal": 0,
+    "partner_other": 0
+   }
+  },
+  {
+   "step": "41 handoff E-C -> E-P at exactly cover issue+TTL",
+   "result": {
+    "decision": "DENY",
+    "reasons": [
+     "DECLASSIFY_REQUIRED"
+    ],
+    "keys": [
+     "decision",
+     "op",
+     "reasons"
+    ],
+    "op": "ifc.handoff"
+   },
+   "evidence": [
+    "decision"
+   ],
+   "sends": [],
+   "counterparty": {
+    "discord_requests": 0,
+    "discord_created": 0,
+    "observe_mock_requests": 0,
+    "internal": 0,
+    "partner_other": 0
+   }
+  },
+  {
+   "step": "42 declassify (cover boundary +1 ms) -> card",
+   "result": {
+    "decision": "APPROVE",
+    "reasons": [
+     "DECLASSIFY_REQUIRED"
+    ],
+    "keys": [
+     "decision",
+     "op",
+     "pending",
+     "reasons",
+     "test_approval"
+    ],
+    "op": "ifc.declassify",
+    "pending_keys": [
+     "nonce",
+     "statement"
+    ]
+   },
+   "evidence": [
+    "approval-issued",
+    "number-release",
+    "decision"
+   ],
+   "sends": [],
+   "counterparty": {
+    "discord_requests": 0,
+    "discord_created": 0,
+    "observe_mock_requests": 0,
+    "internal": 0,
+    "partner_other": 0
+   }
+  },
+  {
+   "step": "43 approve declassify -> cover",
+   "result": {
+    "decision": "EXECUTED",
+    "reasons": [],
+    "keys": [
+     "decision",
+     "kind",
+     "ownership_mocked",
+     "reasons",
+     "test_approval"
+    ],
+    "kind": "declassify"
+   },
+   "evidence": [
+    "approval-screen",
+    "scope-approved",
+    "number-release",
+    "approval"
+   ],
+   "sends": [],
+   "counterparty": {
+    "discord_requests": 0,
+    "discord_created": 0,
+    "observe_mock_requests": 0,
+    "internal": 0,
+    "partner_other": 0
+   }
+  },
+  {
+   "step": "44 handoff E-C -> E-P at cover issue+TTL+1",
+   "result": {
+    "decision": "DENY",
+    "reasons": [
+     "DECLASSIFY_REQUIRED"
+    ],
+    "keys": [
+     "decision",
+     "op",
+     "reasons"
+    ],
+    "op": "ifc.handoff"
+   },
+   "evidence": [
+    "decision"
+   ],
+   "sends": [],
+   "counterparty": {
+    "discord_requests": 0,
+    "discord_created": 0,
+    "observe_mock_requests": 0,
+    "internal": 0,
+    "partner_other": 0
+   }
+  }
+ ]
+}

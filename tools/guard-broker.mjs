@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// r33 plan D (DEC-GUARD-0056): stand-alone Broker. Runs (optionally) as a dedicated uid.
-// r39 cfgonly (founder decision relayed by ATLAS: the "who can read the key" bar is not relaxed):
+// Stand-alone Broker. Runs (optionally) as a dedicated uid.
+// cfgonly:
 //   The key path comes ONLY from the config file `guard-broker.json` in the Broker's working directory.
 //   - The location is not passed at all: no argv, no env. The launcher sets the working directory
 //     (e.g. systemd WorkingDirectory=/var/lib/guard-broker). /proc/<pid>/cwd is guarded like /proc/<pid>/environ
@@ -12,8 +12,8 @@
 //   - --evidence-key-path and --config are refused (they would put a path in /proc/<pid>/cmdline).
 // Never accepts a key value, never puts key bytes in argv/env/logs, never returns raw HMAC.
 // IPC: a Unix socket. Operations: health (key_id only), compare (constant-time match bool), quit.
-// HMAC is computed only in this process. r44: the Broker checks no-core / non-dumpable itself (see below).
-// r43 sockhard (P4 D(b) enumeration, tightening only):
+// HMAC is computed only in this process.: the Broker checks no-core / non-dumpable itself (see below).
+// sockhard (P4 D(b) enumeration, tightening only):
 //   - --socket-mode accepts only 0600 (default) or 0660; anything wider is refused before any config or key is read;
 //   - the socket's parent directory must be a real directory (no symlink) owned by this uid or root, not group/other
 //     writable (so nobody else can replace the socket path), checked before the key is read;
@@ -22,9 +22,9 @@
 //   - compare (the only keyed answer) is limited to the domains the Guard uses and to COMPARE_MAX answers per
 //     connection (the connection is closed after that), so the socket is not an unbounded guess oracle;
 //   - a connection error (peer reset) is handled per connection and no longer ends the Broker process.
-// r44 brokerhmac (ATLAS 11/29 16:47, tightening): the Guard no longer reads K; it asks this Broker for every HMAC.
+// brokerhmac: the Guard no longer reads K; it asks this Broker for every HMAC.
 //   - --serve-guard enables op guard_hmac {domain, raw} -> {mac} (and guard_hmac_many {domain, raws[<=65536]} -> {macs}): HMAC(K, domain, raw) for the Guard's evidence domains
-//     only (GUARD_DOMAINS; anything else BAD_DOMAIN). Without --serve-guard it stays HMAC_NOT_EXPORTED as in r43. The key
+//     only (GUARD_DOMAINS; anything else BAD_DOMAIN). Without --serve-guard it stays HMAC_NOT_EXPORTED as in. The key
 //     itself is never returned (health still gives key_id only); hmac / mac / digest stay HMAC_NOT_EXPORTED.
 //   - no core / not dumpable, checked by the Broker itself before any config or key is read (not left to the launcher):
 //     RLIMIT_CORE soft and hard must be 0 (/proc/self/limits) and the process must be non-dumpable (/proc/self is then
@@ -34,7 +34,7 @@
 //     file owned by this uid or root and not group/other writable.
 //   - --exit-on-stdin-eof: the Broker stops when its stdin closes (a test parent that dies does not leave it running).
 //   - one request line is at most 8 MiB (longer: BAD_JSON and the connection is closed).
-// r52 discord (DEC-GUARD-0060 part 2): optional Discord Webhook connector (src/webhook-broker.mjs). The Webhook URL is held
+// discord: optional Discord Webhook connector (src/webhook-broker.mjs). The Webhook URL is held
 //   ONLY by this process: guard-broker.json may carry "webhook":{dest_id, url_path, mode, observe_until?, trial_expires_at,
 //   test_loopback_only, ...}; url_path names a 0600 file owned by this uid (same placement rules as the key). Nothing about
 //   the URL is accepted from argv or env, and no answer / log / error carries it (codes and HMAC(K,url)[:16] only).
@@ -43,7 +43,7 @@
 //   webhook_unknown / owner_compare (OWNER ONLY: the connecting peer uid must equal this Broker's uid).
 //   --ready-file /abs/file: removed at startup, written atomically (0644, no secret: pid, socket, key_id, webhook health)
 //   only after the socket listens with its final mode; removed at shutdown. An outside supervisor waits for it.
-// r54 asyncpeer (ATLAS, r57v2-1202 follow-up; no rule changes): the SO_PEERCRED helper runs ASYNCHRONOUSLY (spawn +
+// asyncpeer: the SO_PEERCRED helper runs ASYNCHRONOUSLY (spawn +
 //   2000 ms kill timer) instead of execFileSync, so a slow / stuck helper no longer stops the event loop for every other
 //   connection. Lines of a connection whose peer uid is not settled yet are HELD in arrival order (same 8 MiB bound as one
 //   line: over it -> BAD_JSON + close) and answered, in order, once the uid is settled, under the SAME allow / deny rules.
@@ -62,7 +62,14 @@ import {isAbsolute,normalize,dirname} from 'node:path';
 import {timingSafeEqual} from 'node:crypto';
 import {performance} from 'node:perf_hooks';
 import {loadEvidenceKey,EVIDENCE_KEY_ENV} from '../src/evidence-key.mjs';
-import {parseWebhookConfig,createWebhookService} from '../src/webhook-broker.mjs';
+import {parseWebhookConfig,createWebhookService,legacyWebhookSendAllowed} from '../src/webhook-broker.mjs';
+import {createActuatorEngine,ACTUATOR_JOURNAL} from '../src/actuate.mjs';
+import {loadActuators} from '../src/actuators/load.mjs';
+import {actuatorConfig} from '../src/actuators/config.mjs';
+import {createDelegationStore} from '../src/delegation-store.mjs';
+import {createDenialStore,DENIAL_FILE} from '../src/denial-store.mjs';
+import {withScratchUmask} from '../src/sshsig.mjs';
+import {buildApprovalVerifier} from '../src/approval-config.mjs';
 import {writeFileSync,renameSync} from 'node:fs';
 import {join as pjoin} from 'node:path';
 
@@ -79,10 +86,10 @@ const {values}=parseArgs({options:{
   'serve-guard':{type:'boolean',default:false},
   preload:{type:'string'},
   'exit-on-stdin-eof':{type:'boolean',default:false},
-  'peercred-helper':{type:'string'},   // r49: abs path to the SO_PEERCRED helper (compiled src/broker-peercred.c)
-  'ready-file':{type:'string'},   // r52: absolute path; written only when ready (see header)
-  'metrics-slow-ms':{type:'string',default:'100'},   // r54: slow request / slow peer-uid threshold (stderr JSON)
-  'metrics-lag-ms':{type:'string',default:'200'},    // r54: event-loop stall threshold (stderr JSON)
+  'peercred-helper':{type:'string'},   // abs path to the SO_PEERCRED helper (compiled src/broker-peercred.c)
+  'ready-file':{type:'string'},   // absolute path; written only when ready (see header)
+  'metrics-slow-ms':{type:'string',default:'100'},   // slow request / slow peer-uid threshold (stderr JSON)
+  'metrics-lag-ms':{type:'string',default:'200'},    // event-loop stall threshold (stderr JSON)
   help:{type:'boolean',short:'h'},
 },allowPositionals:false,strict:true});
 if(values.help){
@@ -92,7 +99,7 @@ if(values.help){
 const uid=typeof process.getuid==='function'?process.getuid():null;
 const msOpt=(n)=>{const raw=String(values[n]);if(!/^[0-9]{1,5}$/.test(raw)||+raw<1||+raw>60000)die(2,'BROKER_METRICS: --'+n+' must be an integer 1..60000');return +raw;};
 const SLOW_MS=msOpt('metrics-slow-ms'),LAG_MS=msOpt('metrics-lag-ms');
-// r44: no core, not dumpable — checked here, before any config or key is read
+// no core, not dumpable — checked here, before any config or key is read
 const REEXEC_ENV='IMMUNE_GUARD_BROKER_NODUMP_REEXEC';
 function coreZero(){
   let t;try{t=readFileSync('/proc/self/limits','utf8');}catch{return false;}
@@ -118,6 +125,10 @@ if(!(coreZero()&&nonDumpable())){
   try{process.execve(process.execPath,[process.execPath,...process.execArgv,...process.argv.slice(1)],env);}
   catch(e){die(2,'BROKER_DUMPABLE: re-exec failed '+(e.code??''));}
 }
+// every top-level key readConfig() below reads. Anything else in guard-broker.json refuses the start (BROKER_CONFIG_UNKNOWN_KEY).
+const CONFIG_KEYS=new Set(['evidence_key_path','webhook','allowed_uids','delegations_path','agents','actuators','approval','guard_host_uids','guard_uids','guard_uid_enabled','prepare_rate','logged_push_uids']);
+// keys that only make sense at the top level; inside actuators[kind] no actuator reads them (checked: src/actuators/*), so they are refused there
+const BROKER_ONLY_KEYS=new Set(['prepare_rate','guard_host_uids','guard_uids','guard_uid_enabled','allowed_uids','evidence_key_path','delegations_path','logged_push_uids']);
 function readConfig(){
   let dfd;try{dfd=openSync('.',FS.O_RDONLY|FS.O_DIRECTORY);}catch(e){die(2,'BROKER_CONFIG_DIR: '+(e.code??'OPEN_FAILED'));}
   try{const d=fstatSync(dfd);if(!d.isDirectory())die(2,'BROKER_CONFIG_DIR: not a directory');
@@ -132,8 +143,31 @@ function readConfig(){
     if(st.size>4096)die(2,'BROKER_CONFIG: too large');
     const b=Buffer.alloc(st.size);let n=0;while(n<st.size){const r=readSync(fd,b,n,st.size-n,n);if(!r)break;n+=r;}
     let j;try{j=JSON.parse(b.subarray(0,n).toString('utf8'));}catch{die(2,'BROKER_CONFIG: bad JSON');}
+    // fail closed on a key this Broker does not know. A misspelt or misplaced setting used to be ignored without a
+    // word (for example prepare_rate inside actuators[kind], where it has no effect). Only the key NAME is reported (sanitised, capped).
+    if(j!==null&&typeof j==='object'&&!Array.isArray(j)){
+      const nm=(k)=>/^[A-Za-z0-9_.-]{1,40}$/.test(k)?k:'?';
+      const unknown=Object.keys(j).filter((k)=>!CONFIG_KEYS.has(k));
+      if(unknown.length)die(2,'BROKER_CONFIG_UNKNOWN_KEY: '+unknown.slice(0,5).map(nm).join(', ')+' (not a guard-broker.json key)');
+      if(j.actuators&&typeof j.actuators==='object'&&!Array.isArray(j.actuators))for(const [kind,c] of Object.entries(j.actuators))
+        if(c&&typeof c==='object'&&!Array.isArray(c)){const m=Object.keys(c).filter((k)=>BROKER_ONLY_KEYS.has(k));
+          if(m.length)die(2,'BROKER_CONFIG_MISPLACED_KEY: '+m.slice(0,5).map(nm).join(', ')+' is a Broker-level key; it has no effect inside actuators['+nm(kind)+'] (put it at the top level)');}
+    }
     return {keyPath:j&&typeof j.evidence_key_path==='string'?j.evidence_key_path:null,webhook:j&&j.webhook!==undefined?j.webhook:undefined,
-      allowedUids:(j&&Array.isArray(j.allowed_uids))?j.allowed_uids.filter(x=>Number.isInteger(x)&&x>=0):[]};
+      allowedUids:(j&&Array.isArray(j.allowed_uids))?j.allowed_uids.filter(x=>Number.isInteger(x)&&x>=0):[],
+      // common actuator (all optional; absent = the Broker behaves as before): delegations_path (absolute, Broker-owned 0600
+      // file), agents {"agent:id":[uid,...]} (which peer uid may speak for which agent id), actuators {"op.kind":{...}}.
+      delegationsPath:j&&j.delegations_path!==undefined?j.delegations_path:undefined,agents:j&&j.agents!==undefined?j.agents:undefined,actuators:j&&j.actuators!==undefined?j.actuators:undefined,
+      // owner-card signature check for actuate: {mode:'test'|'prod', allowed_signers, krl, test_signers?, founder_pin? XOR deployment_profile?, sig_dir? (scratch dir for ssh-keygen -Y verify; default the OS tmp dir)} -> src/approval-config.mjs buildApprovalVerifier (same as the Guard's card)
+      approval:j&&j.approval!==undefined?j.approval:undefined,
+      // peer uids of the Guard HOST process (not the agent): guard_host_uids. Honoured ONLY with guard_uid_enabled:true (: off by
+      // default). The legacy key guard_uids is parsed so a leftover + enabled can be refused (not honoured).
+      guardHostUids:j&&j.guard_host_uids!==undefined?j.guard_host_uids:undefined,guardUids:j&&j.guard_uids!==undefined?j.guard_uids:undefined,guardUidEnabled:j&&j.guard_uid_enabled===true,
+      // actuate_prepare rate limit {window_ms, max} per agent + op_kind + target (default 10 per 60 s; bad -> PREPARE_RATE_BAD at start)
+      prepareRate:j&&j.prepare_rate!==undefined?j.prepare_rate:undefined,
+      // peer uids (typically the MCP shell, guard-mcp, under its own uid) whose git.push without an owner-signed statement may take the
+      // logged path (git.push logged_refs). Default [] = none. It never skips the owner signature for anything else.
+      loggedPushUids:j&&j.logged_push_uids!==undefined?j.logged_push_uids:undefined};
   }finally{try{closeSync(fd);}catch{}}
 }
 // onboarding: ONE Broker per state directory (its cwd, which also holds webhook-journal.jsonl) and per socket path.
@@ -176,7 +210,7 @@ async function claimSocketPath(p){
   try{unlinkSync(p);}catch(e){if(e.code!=='ENOENT')die(2,'BROKER_SOCKET: '+(e.code??'STALE_UNLINK_FAILED'));}
 }
 acquireLock();   // before the ready file is touched: a refused second Broker must not erase the first one's ready file
-// r52: the ready file is removed before anything else, so a stale one never signals this start
+// the ready file is removed before anything else, so a stale one never signals this start
 const READY_FILE=(()=>{const f=values['ready-file'];if(f===undefined)return null;
   if(typeof f!=='string'||!isAbsolute(f)||normalize(f)!==f)die(2,'BROKER_READY_FILE: need an absolute path');
   let st;try{st=lstatSync(dirname(f));}catch(e){die(2,'BROKER_READY_FILE_DIR: '+(e.code??'MISSING'));}
@@ -189,7 +223,36 @@ const CFG=readConfig();
 let WEBHOOK_CFG=null;
 if(CFG.webhook!==undefined){try{WEBHOOK_CFG=parseWebhookConfig(CFG.webhook);}catch(e){die(2,'BROKER_WEBHOOK: '+(e.code??'WEBHOOK_CONFIG_BAD'));}}
 const keyPath=CFG.keyPath;
-// r49 peercred (ATLAS 11/29 19:27, tightening only): answer HMAC / compare only for connecting-peer uids in the
+// the common actuator settings are checked here, before the key is read (codes only)
+const ACT_ON=CFG.delegationsPath!==undefined||CFG.agents!==undefined||CFG.actuators!==undefined;
+const AGENTS=new Map();
+let APPROVAL_VERIFIER=null,APPROVAL_MODE=null;
+if(CFG.approval!==undefined){const a=CFG.approval;
+  if(!a||typeof a!=='object'||Array.isArray(a)||(a.mode!=='test'&&a.mode!=='prod'))die(2,'BROKER_APPROVAL: approval.mode must be test or prod');
+  try{APPROVAL_VERIFIER=buildApprovalVerifier(a,a.sig_dir);APPROVAL_MODE=a.mode;   // src/approval-config.mjs (also used by tools/verify-actuate-record.mjs); approval.deployment_profile = ONE absolute path, optional
+    // The Broker runs with umask 0177 (socket 0600 from bind), which would make the verifier's mkdtemp scratch dir 0600 (no x) and every
+    // verification fail closed. The synchronous part of the verifier (mkdtemp + writing the signature file) runs under umask 077; restored at once.
+    APPROVAL_VERIFIER=withScratchUmask(APPROVAL_VERIFIER,0o077);}   // same umask handling, but the copy keeps the verifier's brand (the principal is read from it)
+  catch(e){die(2,'BROKER_APPROVAL: '+(e.code??'VERIFIER_CONFIG_BAD'));}}
+if(ACT_ON){
+  if(typeof CFG.delegationsPath!=='string'||!isAbsolute(CFG.delegationsPath)||normalize(CFG.delegationsPath)!==CFG.delegationsPath)die(2,'BROKER_ACTUATORS: delegations_path must be an absolute normalised path');
+  if(!CFG.agents||typeof CFG.agents!=='object'||Array.isArray(CFG.agents))die(2,'BROKER_ACTUATORS: agents must be {"agent:id":[uid,...]}');
+  for(const [a,u] of Object.entries(CFG.agents)){if(!/^[A-Za-z0-9._:@+-]{1,128}$/.test(a)||!Array.isArray(u)||!u.length||!u.every(x=>Number.isInteger(x)&&x>=0))die(2,'BROKER_ACTUATORS: agents must be {"agent:id":[uid,...]}');AGENTS.set(a,new Set(u));}
+  if(CFG.guardUidEnabled===true){
+    if(CFG.guardUids!==undefined&&CFG.guardHostUids!==undefined)die(2,'BROKER_ACTUATORS: GUARD_HOST_UIDS_CONFLICT (both guard_host_uids and legacy guard_uids are set)');
+    if(CFG.guardUids!==undefined&&CFG.guardHostUids===undefined)die(2,'BROKER_ACTUATORS: GUARD_HOST_UIDS_LEGACY (guard_uids is not honoured; use guard_host_uids)');
+    if(!Array.isArray(CFG.guardHostUids)||!CFG.guardHostUids.every((x)=>Number.isInteger(x)&&x>=0))die(2,'BROKER_ACTUATORS: GUARD_HOST_UIDS_BAD (guard_host_uids must be [uid,...])');
+    if(CFG.guardHostUids.length===0)die(2,'BROKER_ACTUATORS: GUARD_HOST_UIDS_EMPTY (guard_uid_enabled:true needs at least one Guard host uid in guard_host_uids)');   // 21
+    const me=process.getuid();
+    if(!Number.isInteger(me))die(2,'BROKER_ACTUATORS: GUARD_HOST_UID_INDISTINGUISHABLE (cannot tell the Broker uid from a host uid)');
+    const hosts=new Set(CFG.guardHostUids);
+    if(hosts.has(me))die(2,'BROKER_ACTUATORS: GUARD_HOST_UID_IS_BROKER (guard_host_uids contains the Broker uid; guard-uid needs a separate Guard host uid)');
+    for(const [a,u] of AGENTS)for(const x of u)if(hosts.has(x))die(2,'BROKER_ACTUATORS: GUARD_HOST_UID_OVERLAPS_AGENT (guard_host_uids overlaps agents['+JSON.stringify(a)+'])');
+  }else if(CFG.guardHostUids!==undefined&&(!Array.isArray(CFG.guardHostUids)||!CFG.guardHostUids.every((x)=>Number.isInteger(x)&&x>=0)))die(2,'BROKER_ACTUATORS: GUARD_HOST_UIDS_BAD (guard_host_uids must be [uid,...])');
+  if(CFG.actuators!==undefined&&(!CFG.actuators||typeof CFG.actuators!=='object'||Array.isArray(CFG.actuators)))die(2,'BROKER_ACTUATORS: actuators must be an object');
+  if(CFG.loggedPushUids!==undefined&&(!Array.isArray(CFG.loggedPushUids)||CFG.loggedPushUids.length>64||!CFG.loggedPushUids.every((x)=>Number.isInteger(x)&&x>=0)))die(2,'BROKER_ACTUATORS: LOGGED_PUSH_UIDS_BAD (logged_push_uids must be [uid,...])');
+}
+// peercred: answer HMAC / compare only for connecting-peer uids in the
 // allow-list from guard-broker.json ('allowed_uids'). DEFAULT (absent / empty) => deny all keyed answers (health
 // still gives key_id only). If the peer uid cannot be determined => deny. The uid is read, once per connection, by a
 // stand-alone helper (src/broker-peercred.c) that getsockopt(SO_PEERCRED)s the accepted fd (fd 3): the kernel captured
@@ -206,7 +269,7 @@ if(typeof sockPath!=='string'||!sockPath||!isAbsolute(sockPath)||normalize(sockP
 if(Buffer.byteLength(sockPath)>107)die(2,'BROKER_SOCKET: path too long ('+Buffer.byteLength(sockPath)+' bytes; the Unix-socket limit is 107). Use a shorter --socket path');
 // refuse obviously-wrong argv (a 64-hex "path" used as a value)
 if(/^[0-9a-fA-F]{64}$/.test(keyPath))die(2,'BROKER_KEY_PATH: a key value is not accepted');
-// r43: socket mode and socket directory are checked before the key is read
+// socket mode and socket directory are checked before the key is read
 const SOCK_MODE=(()=>{const raw=String(values['socket-mode']??'0600');if(raw!=='0600'&&raw!=='600'&&raw!=='0660'&&raw!=='660')die(2,'BROKER_SOCKET_MODE: only 0600 or 0660');return parseInt(raw,8);})();
 {let st;try{st=lstatSync(dirname(sockPath));}catch(e){die(2,'BROKER_SOCKET_DIR: '+(e.code??'MISSING'));}
   if(st.isSymbolicLink()||!st.isDirectory())die(2,'BROKER_SOCKET_DIR: not a directory');
@@ -220,14 +283,15 @@ const PEERCRED_HELPER=(()=>{const h=values['peercred-helper'];if(typeof h!=='str
   if(st.mode&0o022)die(2,'BROKER_PEERCRED_HELPER: group/other writable');
   if(!(st.mode&0o100))die(2,'BROKER_PEERCRED_HELPER: not executable by owner');
   return h;})();
-const KEYED_OPS=new Set(['guard_hmac','guard_hmac_many','compare','webhook_health','webhook_send']);
-const OWNER_OPS=new Set(['webhook_resolve','webhook_unknown','owner_compare']);   // r52: peer uid must be this Broker's own uid
-const OWNER_COMPARE_DOMAINS=new Set(['screensha']);   // r49: the only answers gated by peer uid
+const KEYED_OPS=new Set(['guard_hmac','guard_hmac_many','compare','webhook_health','webhook_send','actuate','denial_append','denial_rows']);   // D9: + the denial store   // + actuate (allowed peer uids; the delegation decides)
+const OWNER_OPS=new Set(['quit','webhook_resolve','webhook_unknown','owner_compare','actuate_pending','actuate_approve','actuate_reject','actuate_resolve','actuate_verify']);   // peer uid must be this Broker's own uid.: + quit (was unauthenticated: any local process could stop the Broker)
+const OWNER_COMPARE_DOMAINS=new Set(['screensha']);   // the only answers gated by peer uid
 // read the connecting peer's uid once, from the accepted socket's fd, via SO_PEERCRED. null = cannot determine -> deny.
-// r54: asynchronous. The helper gets its own copy of the accepted fd at spawn (fd 3), so a later fd-number reuse cannot
+// asynchronous. The helper gets its own copy of the accepted fd at spawn (fd 3), so a later fd-number reuse cannot
 // point it at another socket. done(uid|null, result) is called at most once; the returned cancel() kills the helper and
 // suppresses done (connection closed first).
 const PEER_TIMEOUT_MS=2000,PEER_OUT_MAX=256;
+const PEERCRED_ENV=Object.freeze({});   // empty allowlist: see spawn in peerUid()
 function peerUid(c,done){
   if(!PEERCRED_HELPER){done(null,'no-helper');return ()=>{};}
   const fd=c&&c._handle&&typeof c._handle.fd==='number'&&c._handle.fd>=0?c._handle.fd:null;
@@ -235,9 +299,13 @@ function peerUid(c,done){
   let child=null,timer=null,fin=false,out='';
   const end=()=>{fin=true;if(timer){clearTimeout(timer);timer=null;}if(child&&child.exitCode===null&&child.signalCode===null)try{child.kill('SIGKILL');}catch{}};
   const finish=(u,why)=>{if(fin)return;end();done(u,why);};
-  try{child=spawn(PEERCRED_HELPER,[],{stdio:['ignore','pipe','ignore',fd]});}catch{finish(null,'spawn');return ()=>{};}
+  // The helper (src/broker-peercred.c) uses no environment: only getsockopt(fd 3, SO_PEERCRED) and printf. Its env is an empty
+  // allowlist so nothing of the Broker's process.env (GIT_*, SSH_*, proxies, XDG_*, LD_*, or any other variable) is inherited.
+  // (Node spawn without `env` inherits the parent; with env:{} the child environ is empty.) Timeout (PEER_TIMEOUT_MS) and
+  // fail-closed (null uid on any failure) are unchanged.
+  try{child=spawn(PEERCRED_HELPER,[],{stdio:['ignore','pipe','ignore',fd],env:PEERCRED_ENV});}catch{finish(null,'spawn');return ()=>{};}
   child.on('error',()=>finish(null,'error'));
-  if(!child.stdout){finish(null,'spawn');return ()=>{};}   // r55 B1: EMFILE/ENFILE spawn returns a child with no stdio (error follows): fail closed, never a TypeError
+  if(!child.stdout){finish(null,'spawn');return ()=>{};}   // B1: EMFILE/ENFILE spawn returns a child with no stdio (error follows): fail closed, never a TypeError
   child.stdout.setEncoding('utf8');
   child.stdout.on('data',(d)=>{out+=d;if(out.length>PEER_OUT_MAX)finish(null,'bad-output');});
   child.on('close',(code)=>{if(code!==0)return finish(null,'exit');
@@ -245,14 +313,14 @@ function peerUid(c,done){
   timer=setTimeout(()=>finish(null,'timeout'),PEER_TIMEOUT_MS);
   return ()=>{if(!fin)end();};
 }
-// r54 metrics: fixed vocabularies only (an unknown op / domain is never echoed)
-const METRIC_OPS=new Set(['health','guard_hmac','guard_hmac_many','compare','quit','hmac','mac','digest','webhook_health','webhook_send','webhook_resolve','webhook_unknown','owner_compare']);   // r56: + r52 webhook / owner ops (fixed names)
+// metrics: fixed vocabularies only (an unknown op / domain is never echoed)
+const METRIC_OPS=new Set(['health','guard_hmac','guard_hmac_many','compare','quit','hmac','mac','digest','webhook_health','webhook_send','webhook_resolve','webhook_unknown','owner_compare','actuate','actuate_prepare','actuate_pending','actuate_approve','actuate_reject','actuate_resolve','actuate_verify','denial_append','denial_rows','denial_append','denial_rows']);   // webhook / owner ops (fixed names)
 const metric=(o)=>{try{process.stderr.write(JSON.stringify(o)+'\n');}catch{}};
 const COMPARE_DOMAINS=new Set(['secval','secorigin','destid','dest','actionfp','bodyint','decisionfp','hex','newnum','outtok','policy','resendfp','runid','srcpath','srcseal']);
 const COMPARE_MAX=1024;
-// r44: every domain src/guard.mjs keys evidence under (guard_hmac answers only these)
+// every domain src/guard.mjs keys evidence under (guard_hmac answers only these)
 const GUARD_DOMAINS=new Set(['dest','destid','actionfp','decisionfp','srcpath','srcseal','runid','outtok','newnum','secval','secorigin',
-  'stmtsha','sigsha','scopefp','bodyint','autodedupe','policy','pinsfp','resendfp','hex','guardself','denybody','denytok','screensha']);   // r52: keyed digest of the exact approval-screen bytes   // r51 seesaw: keyed fps of human-denied bodies / their confidential-traced tokens (survive a restart)   // r50c2: keyed self-fp of the FULL guard id (identity match; alias is display only)
+  'stmtsha','sigsha','scopefp','bodyint','autodedupe','policy','pinsfp','resendfp','hex','guardself','denybody','denytok','screensha']);   // keyed digest of the exact approval-screen bytes   // seesaw: keyed fps of human-denied bodies / their confidential-traced tokens (survive a restart)   // keyed self-fp of the FULL guard id (identity match; alias is display only)
 const SERVE_GUARD=values['serve-guard']===true;
 const GUARD_BATCH_MAX=65536;
 const MAX_LINE=8<<20;
@@ -262,13 +330,23 @@ try{EVK=loadEvidenceKey(keyPath);}catch(e){die(1,e.code??String(e.message??e));}
 let WEBHOOK=null;
 if(WEBHOOK_CFG){WEBHOOK=createWebhookService(WEBHOOK_CFG,{hmac:EVK.hmac,journalFile:pjoin(process.cwd(),'webhook-journal.jsonl')});
   const h=WEBHOOK.health();if(!h.ready)die(2,'BROKER_WEBHOOK: '+h.refusal);}
+// the common actuator layer. On when the config names delegations/agents/actuators; discord.post uses the webhook above.
+let ENGINE=null;
+const DENIALS=createDenialStore(pjoin(process.cwd(),DENIAL_FILE),EVK.hmac);   // D9: opened on first use
+if(ACT_ON){let acts;try{acts=await loadActuators();}catch(e){die(2,'BROKER_ACTUATORS: '+(e.code??'LOAD_FAILED'));}
+  // per-operation config checks that must hold before the Broker serves anything (git.push branch policy: logged_refs / protected_refs)
+  for(const [k,m] of acts)if(m.policy&&typeof m.policy.checkConfig==='function'){let r;try{r=m.policy.checkConfig({config:actuatorConfig(k,CFG.actuators?.[k]??null)});}catch{r={ok:false,code:'ACTUATOR_CONFIG_CHECK_FAILED'};}
+    if(!r||r.ok!==true)die(2,'BROKER_ACTUATORS: '+k+' '+(r&&typeof r.code==='string'&&/^[A-Z][A-Z0-9_]{0,63}$/.test(r.code)?r.code:'ACTUATOR_CONFIG_BAD'));}
+  ENGINE=createActuatorEngine({actuators:acts,ctxFor:(k)=>({config:actuatorConfig(k,CFG.actuators?.[k]??null),webhook:WEBHOOK}),journalFile:pjoin(process.cwd(),ACTUATOR_JOURNAL),hmac:EVK.hmac,
+    delegations:createDelegationStore(CFG.delegationsPath),agents:AGENTS,guardHostUids:CFG.guardHostUids,guardUidEnabled:CFG.guardUidEnabled===true,loggedPushUids:CFG.loggedPushUids,selfUid:process.getuid(),verifier:APPROVAL_VERIFIER??undefined,approvalMode:APPROVAL_MODE??undefined,prepareRate:CFG.prepareRate});
+  if(!ENGINE.ok())die(2,'BROKER_ACTUATORS: '+ENGINE.code());}
 
 await claimSocketPath(sockPath);
-const server=createServer({allowHalfOpen:true},(c)=>{   // r54: half-open so lines held for the peer uid are still answered after the peer's end()
+const server=createServer({allowHalfOpen:true},(c)=>{   // half-open so lines held for the peer uid are still answered after the peer's end()
   c.setEncoding('utf8');
-  c.on('error',()=>{});   // r43: a peer reset (e.g. after COMPARE_BUDGET) must not end the Broker process
-  // r56 (r52 + r54): the peer uid settles asynchronously (r54); peerAllowed / denyReason / isOwner are set in that callback and
-  // nothing is answered before it. Every write goes through r52's per-connection promise chain, so answers (sync ops and the
+  c.on('error',()=>{});   // a peer reset (e.g. after COMPARE_BUDGET) must not end the Broker process
+  // the peer uid settles asynchronously; peerAllowed / denyReason / isOwner are set in that callback and
+  // nothing is answered before it. Every write goes through 's per-connection promise chain, so answers (sync ops and the
   // async webhook ops alike) leave in request order, and the end after a peer half-close is queued behind them.
   let pUid=null,peerAllowed=false,isOwner=false,denyReason='PEER_UID_UNKNOWN',settled=false,closed=false,peerEnded=false;
   let buf='';let compares=0;let heldSince=null;let chain=Promise.resolve();
@@ -285,11 +363,11 @@ const server=createServer({allowHalfOpen:true},(c)=>{   // r54: half-open so lin
       let req,out;
       try{req=JSON.parse(line);}catch{out={ok:false,error:'BAD_JSON'};chain=chain.then(()=>w(out));continue;}
       const id=req&&req.id;
-      if(req&&KEYED_OPS.has(req.op)&&!peerAllowed){out={id,ok:false,error:denyReason};chain=chain.then(()=>w(out));continue;}   // r49: keyed answers only for allowed peer uids
-      if(req&&OWNER_OPS.has(req.op)&&!isOwner){out={id,ok:false,error:pUid===null?'PEER_UID_UNKNOWN':'OWNER_ONLY'};chain=chain.then(()=>w(out));continue;}   // r52
+      if(req&&KEYED_OPS.has(req.op)&&!peerAllowed){out={id,ok:false,error:denyReason};chain=chain.then(()=>w(out));continue;}   // keyed answers only for allowed peer uids
+      if(req&&OWNER_OPS.has(req.op)&&!isOwner){out={id,ok:false,error:pUid===null?'PEER_UID_UNKNOWN':'OWNER_ONLY'};chain=chain.then(()=>w(out));continue;}
       if(req&&req.op==='compare'&&++compares>COMPARE_MAX){endQ(JSON.stringify({id,ok:false,error:'COMPARE_BUDGET'})+'\n');buf='';return;}
       // answers stay in request order (a webhook_send is async; the client sends one request at a time anyway)
-      chain=chain.then(async()=>{const ts=performance.now();let o;try{o={id,ok:true,...(await handle(req))};}catch(err){o={id,ok:false,error:err.code??'BROKER_ERROR'};}w(o);
+      chain=chain.then(async()=>{const ts=performance.now();let o;try{o={id,ok:true,...(await handle(req,{uid:pUid}))};}catch(err){o={id,ok:false,error:err.code??'BROKER_ERROR'};}w(o);
         const ms=performance.now()-ts,queued=ts-tq;
         if(ms>=SLOW_MS||queued>=SLOW_MS){const op=req&&METRIC_OPS.has(req.op)?req.op:'other';const d=req&&typeof req.domain==='string'&&(GUARD_DOMAINS.has(req.domain)||COMPARE_DOMAINS.has(req.domain))?req.domain:undefined;
           metric({broker_metric:'slow_request',op,...(d?{domain:d}:{}),n:op==='guard_hmac_many'&&Array.isArray(req.raws)?req.raws.length:1,ms:Math.round(ms),queued_ms:Math.round(queued)});}});
@@ -297,11 +375,11 @@ const server=createServer({allowHalfOpen:true},(c)=>{   // r54: half-open so lin
     heldSince=null;
     if(peerEnded)endQ();
   };
-  // r49: SO_PEERCRED uid of the connecting peer (null = undeterminable); r54: asynchronous, lines held until it settles
+  // SO_PEERCRED uid of the connecting peer (null = undeterminable);: asynchronous, lines held until it settles
   const cancelPeer=peerUid(c,(u,result)=>{
     if(closed)return;
     pUid=u;peerAllowed=u!==null&&ALLOWED_UIDS.has(u);denyReason=u===null?'PEER_UID_UNKNOWN':'PEER_NOT_ALLOWED';
-    isOwner=u!==null&&uid!==null&&u===uid;   // r52: owner ops only from this Broker's own uid
+    isOwner=u!==null&&uid!==null&&u===uid;   // owner ops only from this Broker's own uid
     settled=true;
     const ms=performance.now()-t0;
     if((result!=='ok'&&result!=='no-helper')||ms>=SLOW_MS)metric({broker_metric:'peer_uid',result,ms:Math.round(ms),held:(buf.match(/\n/g)||[]).length});
@@ -314,15 +392,15 @@ const server=createServer({allowHalfOpen:true},(c)=>{   // r54: half-open so lin
     if(buf.length>MAX_LINE){buf='';endQ(JSON.stringify({ok:false,error:'BAD_JSON'})+'\n');return;}   // same bound; while held it caps all held lines
     pump();
   });
-  // r54: the peer half-closed. Settled: end once the queued answers are written (r56: behind the chain). Held lines: answer them
+  // the peer half-closed. Settled: end once the queued answers are written. Held lines: answer them
   // once the uid settles (bounded by the 2000 ms kill timer), then end. Nothing held: nothing to answer -> drop it, kill its helper.
   c.on('end',()=>{peerEnded=true;if(settled)endQ();else if(buf.indexOf('\n')<0){closed=true;buf='';cancelPeer();c.destroy();}});
   c.on('close',()=>{closed=true;buf='';cancelPeer();});
 });
-function handle(req){
+function handle(req,peer){
   const op=req&&req.op;
-  // r50b kidstrict: key_id stays 8 hex (emitted); key_id32 is the 128-bit commitment (first 32 hex of sha256(K)) the Guard
-  // keeps in memory to full-match replayed 32-hex rows. It is NOT the key (unkeyed sha256 prefix, which r42..r49 wrote to every
+  // kidstrict: key_id stays 8 hex (emitted); key_id32 is the 128-bit commitment (first 32 hex of sha256(K)) the Guard
+  // keeps in memory to full-match replayed 32-hex rows. It is NOT the key (unkeyed sha256 prefix, which.. wrote to every
   // row) and the Guard never writes it to evidence.
   if(op==='health')return {key_id:EVK.id,key_id32:EVK.id32,pid:process.pid,uid:process.getuid?.()??null};
   if(op==='guard_hmac'){
@@ -332,7 +410,7 @@ function handle(req){
     if(typeof req.raw!=='string'){const e=Error('BAD_REQUEST');e.code='BAD_REQUEST';throw e;}
     return {mac:EVK.hmac(req.raw,domain)};
   }
-  if(op==='guard_hmac_many'){   // r44: a batch of the same answers (one round trip for a loop of Guard lookups)
+  if(op==='guard_hmac_many'){   // a batch of the same answers (one round trip for a loop of Guard lookups)
     if(!SERVE_GUARD){const e=Error('HMAC_NOT_EXPORTED');e.code='HMAC_NOT_EXPORTED';throw e;}
     const domain=req.domain;
     if(typeof domain!=='string'||!GUARD_DOMAINS.has(domain)){const e=Error('BAD_DOMAIN');e.code='BAD_DOMAIN';throw e;}
@@ -352,22 +430,36 @@ function handle(req){
   }
   if(op==='webhook_health'){if(!WEBHOOK){const e=Error('WEBHOOK_NOT_CONFIGURED');e.code='WEBHOOK_NOT_CONFIGURED';throw e;}return WEBHOOK.health();}
   if(op==='webhook_send'){if(!WEBHOOK){const e=Error('WEBHOOK_NOT_CONFIGURED');e.code='WEBHOOK_NOT_CONFIGURED';throw e;}
+    // the delegation-free legacy send is for the loopback tests and demos only. A real Discord target is
+    // reached through 'actuate' (delegation required). Refused before anything is written or sent.
+    if(!legacyWebhookSendAllowed(WEBHOOK_CFG))return {dest_id:WEBHOOK_CFG.destId,outcome:'NOT_SENT',code:'DELEGATION_REQUIRED'};
     return WEBHOOK.send({dest_id:req.dest_id,content:req.content,attempt_id:req.attempt_id,files:req.files});}   // a Promise: awaited by the loop
   if(op==='webhook_resolve'){if(!WEBHOOK){const e=Error('WEBHOOK_NOT_CONFIGURED');e.code='WEBHOOK_NOT_CONFIGURED';throw e;}return WEBHOOK.resolve(req);}
   if(op==='webhook_unknown'){if(!WEBHOOK){const e=Error('WEBHOOK_NOT_CONFIGURED');e.code='WEBHOOK_NOT_CONFIGURED';throw e;}return {unknown:WEBHOOK.unknown()};}
-  if(op==='owner_compare'){   // r52: the owner checks an exported approval-screen record against its keyed hash in evidence
+  if(op==='owner_compare'){   // the owner checks an exported approval-screen record against its keyed hash in evidence
     if(!OWNER_COMPARE_DOMAINS.has(req.domain)||typeof req.raw!=='string'||typeof req.mac!=='string'||!/^[0-9a-f]{16,128}$/i.test(req.mac)){const e=Error('BAD_COMPARE');e.code='BAD_COMPARE';throw e;}
     const a=Buffer.from(EVK.hmac(req.raw,req.domain),'hex'),b=Buffer.from(req.mac.toLowerCase(),'hex');
     return {match:a.length===b.length&&timingSafeEqual(a,b)};}
+  // common actuator: agent requests (delegation required) and the owner's view / card / resolve / verify
+  if(op&&op.startsWith('actuate')&&!ENGINE){const e=Error('ACTUATORS_NOT_CONFIGURED');e.code='ACTUATORS_NOT_CONFIGURED';throw e;}
+  if(op==='denial_append')return DENIALS.append(req.row);
+  if(op==='denial_rows')return {rows:DENIALS.rows()};
+  if(op==='actuate')return ENGINE.request(req,peer);
+  if(op==='actuate_prepare')return ENGINE.prepare(req,peer);   // hashes for the Guard's v1 statement; writes nothing
+  if(op==='actuate_pending')return ENGINE.pending();
+  if(op==='actuate_approve')return ENGINE.approve(req);
+  if(op==='actuate_reject')return ENGINE.reject(req);
+  if(op==='actuate_resolve')return ENGINE.resolve(req);
+  if(op==='actuate_verify')return ENGINE.verify(req);
   if(op==='quit'){setImmediate(()=>server.close());return {bye:true};}
   const e=Error('UNKNOWN_OP');e.code='UNKNOWN_OP';throw e;
 }
 process.umask(0o177);
 server.listen(sockPath,()=>{
-  {let last=performance.now();const TICK=100;   // r54: event-loop stall monitor (unref'd: never keeps the Broker alive)
+  {let last=performance.now();const TICK=100;   // event-loop stall monitor (unref'd: never keeps the Broker alive)
     setInterval(()=>{const n=performance.now();const lag=n-last-TICK;last=n;if(lag>=LAG_MS)metric({broker_metric:'loop_lag',ms:Math.round(lag)});},TICK).unref();}
   try{chmodSync(sockPath,SOCK_MODE);}catch(e){try{server.close();unlinkSync(sockPath);}catch{}die(2,'BROKER_SOCKET_CHMOD: '+(e.code??'FAILED'));}
-  if(READY_FILE){   // r52: atomic (tmp in the same dir + rename), only now that the socket listens with its final mode
+  if(READY_FILE){   // atomic (tmp in the same dir + rename), only now that the socket listens with its final mode
     const body=JSON.stringify({ready:true,pid:process.pid,socket:sockPath,key_id:EVK.id,socket_mode:SOCK_MODE.toString(8),webhook:WEBHOOK?WEBHOOK.health():null,at:new Date().toISOString()})+'\n';
     const tmp=READY_FILE+'.'+process.pid+'.tmp';
     try{writeFileSync(tmp,body,{mode:0o644,flag:'wx'});renameSync(tmp,READY_FILE);}catch(e){try{unlinkSync(tmp);}catch{}try{server.close();unlinkSync(sockPath);}catch{}die(2,'BROKER_READY_FILE: '+(e.code??'WRITE_FAILED'));}

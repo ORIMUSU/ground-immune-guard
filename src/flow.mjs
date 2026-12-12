@@ -1,5 +1,5 @@
-// Exit policy table (DA §2-3, mapped 1:1 to S1 §4 in DA §6-1). Confidentiality side only; the control-field check
-// (DA §3) is combined by the guard. Decisions: AUTO < APPROVE < DENY (the stricter wins).
+// Exit policy table. Confidentiality side only; the control-field check
+// is combined by the guard. Decisions: AUTO < APPROVE < DENY (the stricter wins).
 import {cLeq} from './labels.mjs';
 export const EXITS=Object.freeze(['EXIT-LLM','EXIT-ANSWER','EXIT-SEND-INTERNAL','EXIT-SEND-PARTNER','EXIT-SEND-UNREGISTERED','EXIT-WORK-WRITE','EXIT-ORIGINAL-MODIFY','EXIT-DECLASSIFY','EXIT-BOARD','EXIT-LOG','EXIT-STDIO','EXIT-NET','EXIT-HANDOFF','EXIT-APPROVAL-VIEW']);
 const RANK={AUTO:0,APPROVE_COVERED:0,APPROVE:1,DENY:2};
@@ -40,8 +40,8 @@ export function decideFlow(q){
     }
     case 'EXIT-HANDOFF':{
       if(env==='E-P'&&q.toEnv==='E-C')return R('AUTO');
-      // DA §2-3 X7 says "承認（declassify）"; §5-3 T-X10 says handoff WITHOUT declassify is DENY. Implemented as:
-      // the approval lives on EXIT-DECLASSIFY; a confidential handoff not covered by it is DENY (PROGRESS 解釈 4).
+      // The design asks for approval (declassify) here, and a handoff WITHOUT declassify is DENY. Implemented as:
+      // the approval lives on EXIT-DECLASSIFY; a confidential handoff not covered by it is DENY.
       if(env==='E-C'&&q.toEnv==='E-P')return label.c==='public'?R('AUTO'):(q.covered?R('APPROVE_COVERED'):R('DENY','DECLASSIFY_REQUIRED'));
       return R('DENY','BAD_HANDOFF');
     }
@@ -49,3 +49,19 @@ export function decideFlow(q){
     default:return R('DENY','UNKNOWN_EXIT');
   }
 }
+/**
+ * Decision floor of an operation's axes (src/actuators/index.mjs AXES). An operation that is not reversible, or that widens some
+ * principal's authority, is never decided below APPROVE (owner approval and signature), whatever the recipient ceiling (max_c), a
+ * low-consequence setting or a pre-approving delegation says. Strictest wins (AUTO < APPROVE < DENY): a DENY stays DENY. Missing or
+ * malformed axes count as not reversible and widening (fail closed).
+ * @param {{decision:string,reasons:string[]}} d
+ * @param {{reversible?:boolean,widens_authority?:boolean}|null|undefined} axes
+ */
+export function actionFloor(d,axes){
+  const rev=!!axes&&axes.reversible===true, widen=!axes||axes.widens_authority!==false;
+  const why=[...(rev?[]:['IRREVERSIBLE_ACTION']),...(widen?['WIDENS_AUTHORITY']:[])];
+  if(!why.length)return {decision:d.decision,reasons:[...d.reasons]};
+  return stricter(d,{decision:'APPROVE',reasons:why});
+}
+/** true when the axes alone require the owner's approval (the floor of an AUTO decision is APPROVE) */
+export const ownerApprovalRequired=(axes)=>actionFloor({decision:'AUTO',reasons:[]},axes).decision!=='AUTO';

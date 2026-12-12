@@ -14,6 +14,8 @@
 - Distribution is GitHub-only (public repository plus GitHub prerelease tarball); there is no npm registry package. Integrity is SHA-256 plus SBOM only; the preview is not cryptographically signed or attested.
 - Licensed under the Apache License 2.0; see [LICENSE](../LICENSE) and [NOTICE](../NOTICE). Physical and real-credential qualification remains required before any enforcement use.
 - The installable package ships a readable ESM build in `dist/`. The original TypeScript sources used to produce that build are not in this repository.
+- The in-process "delegated" and "verified task" marks can be broken by code that runs before the Guard in the same process: the host itself, `--import`, or `NODE_OPTIONS`. Treat such code as inside the trust boundary. Only the Broker holds the keys and executes; what is protected is the Broker's keys and the Broker's delegation check in `actuate`. The Guard's checks of the built-ins it relies on (native at load, not replaced later; otherwise `DELEGATION_BRAND_TAMPERED`) are a cheap hardening, not a boundary.
+- Real file operations go only through the Broker's `actuate` path (`file.write` / `file.move` / `file.delete`). `createGuard({fileActuator})` is for existing tests.
 
 Later, separate dummy-credential cross-UID evidence is bounded in [VERIFICATION.md](VERIFICATION.md). It does not change the bundled package or satisfy real-credential/deployment qualification.
 

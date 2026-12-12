@@ -1,0 +1,12 @@
+[
+  {
+    "v": 1,
+    "delegator": "owner:s",
+    "agent": "agent:a1",
+    "op_kind": "discord.post",
+    "target": { "kind": "discord_dest", "id": "discord:trial" },
+    "conditions": [{ "fact": "chars", "cmp": "le", "value": 2000 }],
+    "expires_at": "2027-06-01T00:00:00+09:00",
+    "approval": "pre"
+  }
+]

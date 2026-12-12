@@ -1,0 +1,38 @@
+{
+  "version": 1,
+  "expose": [
+    "git_push",
+    "mail_send",
+    "discord_post",
+    "http_request",
+    "file_delete",
+    "github_release",
+    "payment_refund",
+    "slack_post",
+    "resource_delete",
+    "authority_grant"
+  ],
+  "tool_table_pin": "0000000000000000000000000000000000000000000000000000000000000000",
+  "guard_host_uids": [],
+  "guard_uid_enabled": false,
+  "block_store_path": "/var/lib/immune-guard-mcp/block-store.jsonl",
+  "nonce_store_path": "/var/lib/immune-guard-mcp/nonce-store.jsonl",
+  "owner_clear": {
+    "namespace": "immune-guard-mcp-clear-v1",
+    "principal": "owner-00000000000000000000000000000000@deploy.invalid",
+    "allowed_signers": "/etc/immune-guard/allowed_signers",
+    "profile": "/etc/immune-guard/signer-profile.json",
+    "krl": "/etc/immune-guard/revoked.krl"
+  },
+  "lock_path": "/run/immune-guard-mcp/shell.lock",
+  "approval_receiver": {
+    "socket_path": "/run/immune-guard-mcp/approve.sock",
+    "journal_path": "/var/lib/immune-guard-mcp/approval-journal.jsonl"
+  },
+  "guard_wiring": {
+    "s4_dir": "/opt/immune-guard",
+    "s4_src_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+    "host_module": "/opt/immune-guard-host/guard-host.mjs",
+    "host_options": {}
+  }
+}

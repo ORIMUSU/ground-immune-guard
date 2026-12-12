@@ -5,16 +5,39 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {spawnSync,spawn} from 'node:child_process';
-import {mkdtempSync,mkdirSync,writeFileSync,existsSync,rmSync,chmodSync,symlinkSync,readFileSync} from 'node:fs';
+import {mkdtempSync,mkdirSync,writeFileSync,existsSync,rmSync,chmodSync,symlinkSync,readFileSync,readdirSync,readlinkSync} from 'node:fs';
 import {join,resolve,dirname} from 'node:path';
 import {tmpdir} from 'node:os';
 import {fileURLToPath} from 'node:url';
 const ROOT=resolve(dirname(fileURLToPath(import.meta.url)),'..');
 const DEMO=join(ROOT,'examples/loopback-demo.mjs'),BROKER=join(ROOT,'tools/guard-broker.mjs');
 const base=mkdtempSync(join(process.env.TMPDIR||tmpdir(),'go-'));
+// worst-case demo socket after the w-<index> rename: <base>/w-0/run/broker.sock (all indices are one digit).
+{const sock=join(base,'w-0','run','broker.sock'),n=Buffer.byteLength(sock);
+  assert.ok(n<=107,'TMPDIR too deep: '+n+' bytes (limit 107)');}
 test.after(()=>rmSync(base,{recursive:true,force:true}));
 const run=(args,opt={})=>spawnSync(process.execPath,args,{encoding:'utf8',timeout:60000,cwd:ROOT,...opt});
 const sleep=(ms)=>new Promise(r=>setTimeout(r,ms));
+// NO pgrep / pkill and no pattern kill. The demo's pid is recorded at spawn, and
+// while it runs its descendants are recorded too (pid + start time from /proc/<pid>/stat field 22, so a reused pid is never taken for
+// one of ours). Afterwards a leftover is a RECORDED pid that is still alive with the same start time. Only a recorded pid is ever
+// signalled (SIGKILL), and only after its cwd is checked (the repo root, or under this test's workdir). A process that merely has the
+// workdir in its argv (exact argument or <workdir>/..., a fixed-string comparison, no regex) is REPORTED so the assertion fails,
+// but it is never signalled: it may not be ours.
+const statOf=(pid)=>{try{const t=readFileSync(`/proc/${pid}/stat`,'utf8');const r=t.slice(t.lastIndexOf(')')+2).split(' ');return {ppid:Number(r[1]),start:r[19]};}catch{return null;}};
+const allPids=()=>readdirSync('/proc').filter((x)=>/^\d+$/.test(x)).map(Number);
+function recorder(root){const rec=new Map();   // pid -> start time
+  const tick=()=>{const all=[];for(const p of allPids()){const s=statOf(p);if(s)all.push([p,s]);}
+    for(let grew=true;grew;){grew=false;for(const [p,s] of all)if(!rec.has(p)&&(p===root||rec.has(s.ppid))){rec.set(p,s.start);grew=true;}}};
+  tick();const iv=setInterval(tick,10);return {rec,stop:()=>{clearInterval(iv);tick();}};}
+const argHas=(pid,w)=>{try{return readFileSync(`/proc/${pid}/cmdline`,'latin1').split('\0').some((a)=>a===w||a.startsWith(w+'/'));}catch{return false;}};
+/** leftovers after the demo ended: {pid,start,recorded,arg}; recorded = still alive with the recorded start time */
+function leftovers(R,w){const out=[];for(const p of allPids()){if(p===process.pid)continue;const s=statOf(p);if(!s)continue;
+  const recorded=R.rec.has(p)&&R.rec.get(p)===s.start,arg=argHas(p,w);if(recorded||arg)out.push({pid:p,start:s.start,recorded,arg});}return out;}
+/** kill only recorded leftovers, after the start-time and cwd checks; returns what was done */
+function killRecorded(list,w){const done=[];for(const x of list){if(!x.recorded)continue;const s=statOf(x.pid);if(!s||s.start!==x.start)continue;
+  let cwd=null;try{cwd=readlinkSync(`/proc/${x.pid}/cwd`);}catch{}if(!(cwd===ROOT||(cwd&&cwd.startsWith(w)))){done.push({pid:x.pid,killed:false,cwd});continue;}
+  try{process.kill(x.pid,'SIGKILL');done.push({pid:x.pid,killed:true});}catch{done.push({pid:x.pid,killed:false});}}return done;}
 
 test('demo: a too-long Broker socket path fails fast with a readable message (no 15 s timeout)',()=>{
   const deep=join(base,'d'.repeat(60),'e'.repeat(60));const t0=Date.now();
@@ -38,11 +61,24 @@ test('demo --ssh: no python3 -> clear message',()=>{
   assert.equal(r.status,1);assert.match(r.stderr,/python3 not found on PATH/);
 });
 test('demo: SIGTERM cleans up the workdir and the child processes',async()=>{
-  const w=join(base,'w-sig');const c=spawn(process.execPath,[DEMO,'--workdir',w],{cwd:ROOT,stdio:'ignore'});
+  const w=join(base,'w-sig');const c=spawn(process.execPath,[DEMO,'--workdir',w],{cwd:ROOT,stdio:'ignore'});const R=recorder(c.pid);
   for(let i=0;i<100&&!existsSync(join(w,'mock/ready.json'));i++)await sleep(50);
   assert.ok(existsSync(w));c.kill('SIGTERM');const code=await new Promise(r=>c.on('exit',r));
+  R.stop();const left=leftovers(R,w);const killed=killRecorded(left,w);
   assert.equal(code,130);assert.ok(!existsSync(w));
-  const left=spawnSync('pgrep',['-f',w],{encoding:'utf8'}).stdout.trim();assert.equal(left,'');
+  assert.deepEqual(left,[],'left behind: '+JSON.stringify({left,killed}));
+});
+// SIGTERM while the demo is already past its first Broker (2/20 runs left an orphan Broker for minutes; 6/30 in a rerun with the
+// signal 0..1600 ms after the mock was ready). The demo used to signal its children, wait a fixed 300 ms and remove the workdir while its
+// main flow went on and started the next phase's Broker. Each delay below hits that window on the old code.
+test('demo: SIGTERM at later points (after the first Broker is ready) leaves no process behind and exits 130',async()=>{
+  for(const [i,d] of [0,250,500,750,1000].entries()){
+    const w=join(base,'w-'+i);const c=spawn(process.execPath,[DEMO,'--workdir',w],{cwd:ROOT,stdio:'ignore'});const R=recorder(c.pid);
+    for(let t=0;t<300&&!existsSync(join(w,'run/broker.ready'));t++)await sleep(20);
+    await sleep(d);c.kill('SIGTERM');const code=await new Promise(r=>c.exitCode!==null?r(c.exitCode):c.on('exit',r));
+    R.stop();const left=leftovers(R,w);const killed=killRecorded(left,w);
+    assert.deepEqual(left,[],'delay '+d+' ms: a recorded descendant or a process with the workdir in its arguments is left: '+JSON.stringify({left,killed}));assert.equal(code,130,'delay '+d);assert.ok(!existsSync(w),'delay '+d+': workdir removed');
+  }
 });
 test('demo.mjs outside the npm package: explains what to do instead of ERR_MODULE_NOT_FOUND',()=>{
   const r=run([join(ROOT,'demo.mjs')]);assert.equal(r.status,2);assert.match(r.stderr,/needs the installed npm package/);assert.ok(!/ERR_MODULE_NOT_FOUND/.test(r.stderr));

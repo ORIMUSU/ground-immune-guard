@@ -1,8 +1,8 @@
-// File names a signed task text spells (r16 ruling 1 / FORGE rework meta_dir_choice), found by a linear hand-written scanner.
+// File names a signed task text spells, found by a linear hand-written scanner.
 // Same matches, in the same order, as
 //   [...text.matchAll(/[^\s、。，,「」『』()（）:：]+?\.(?:md|txt|html?|csv|json)(?![\w.])/gu)].map(m=>m[0])
-// (11/24: that lazy form retries every start position of a long run without a valid extension, quadratic on signer-controlled
-// text). Equivalence: da-review-logs/r17/scratch/names-eq.mjs and test/review-r17-task-text-names.test.mjs.
+// (that lazy form retries every start position of a long run without a valid extension, quadratic on signer-controlled
+// text). Equivalence with that regex was checked on generated inputs.
 //
 // How the regex behaves, which the scanner reproduces:
 //  - a match starts at the leftmost position i >= the end of the previous match whose character is a name character (not

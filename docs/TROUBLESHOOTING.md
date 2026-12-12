@@ -79,6 +79,8 @@ GUARD_DEBUG=1 ./node_modules/.bin/guard init ./blocking --limited     # prints c
 |---|---|---|
 | `BROKER_CONFIG: mode must be 0600` | config readable by others | `chmod 600 ~/.guard-broker/guard-broker.json` |
 | `BROKER_CONFIG_DIR: group/other bits set` | working dir not 0700 — **or you started the Broker from the wrong directory** (e.g. the repo) | `chmod 700 ~/.guard-broker && cd ~/.guard-broker` then start |
+| `BROKER_CONFIG_UNKNOWN_KEY: <name>` | a top-level key in `guard-broker.json` that the Broker does not know (typo, or a key from another version) | fix or remove the key; the name is the only thing printed |
+| `BROKER_CONFIG_MISPLACED_KEY: <name> …` | a Broker-level key (`prepare_rate`, `guard_host_uids`, …) inside `actuators[kind]`, where it had no effect | move it to the top level of `guard-broker.json` |
 | `BROKER_CONFIG: ENOENT` | no `guard-broker.json` in the cwd | `cd ~/.guard-broker` first (paths are never passed on the command line) |
 | `BROKER_DUMPABLE: … pass --preload` | no `--preload …/libset-nondumpable.so` | add `--preload "$HOME/.guard-broker/bin/libset-nondumpable.so"` |
 | `BROKER_PRELOAD: need an absolute path` | relative path, or a path containing `..` / `//` | use `"$HOME/…"`, not `../…` |
@@ -101,7 +103,7 @@ GUARD_DEBUG=1 ./node_modules/.bin/guard init ./blocking --limited     # prints c
 | `BROKER_WEBHOOK: WEBHOOK_CONFIG_UNKNOWN_FIELD` / `WEBHOOK_MODE_BAD` / `WEBHOOK_OBSERVE_UNTIL_BAD` | typo inside `webhook` / mode not `observe`\|`enforce` / `observe_until` not ISO-8601 | fix the field (see the field table in step 5) |
 
 **3.3 Broker starts, but `health` says `{"ok":false,"error":"PEER_NOT_ALLOWED"}`**
-`allowed_uids` does not contain the uid of the user running the command. Causes: typo in the key name (an unknown *top-level* key such as `allowed_uid` is silently ignored), values as strings (`["1001"]`), the wrong uid, or you ran `health` as `owner` (health is an *agent-side* call). Fix: `id -u agent` → integer in `allowed_uids` → restart the Broker → run `health` **as `agent`**. As owner, read the ready file instead: `cat /srv/guard-run/broker.ready`.
+`allowed_uids` does not contain the uid of the user running the command. Causes: typo in the key name (an unknown *top-level* key such as `allowed_uid` now refuses the Broker's start with `BROKER_CONFIG_UNKNOWN_KEY`; with an older Broker it was silently ignored), values as strings (`["1001"]`), the wrong uid, or you ran `health` as `owner` (health is an *agent-side* call). Fix: `id -u agent` → integer in `allowed_uids` → restart the Broker → run `health` **as `agent`**. As owner, read the ready file instead: `cat /srv/guard-run/broker.ready`.
 
 **3.4 I changed the config / restarted, but behaviour did not change (still `OBSERVED`)** — the Broker reads its config once at start; there is no reload, so restart it (SIGTERM, then start again). A second Broker could once be started next to the first: it silently removed the first one's socket and ready file, the old process kept running unreachable (still holding the key and webhook URL) and stopping it later deleted the new Broker's socket. Now a second Broker in the same state directory or on a live socket exits with `BROKER_ALREADY_RUNNING` (exit 2) and touches nothing; stale lock/socket files left by a killed Broker are cleaned up on the next start. If you start the Broker from your own script, run it in the foreground with `exec node …` (or let systemd run it) and stop it with SIGTERM. Check that exactly one is running and what it was started with:
 ```sh
@@ -146,3 +148,9 @@ Fix for the 404 case: create a new webhook in Discord, rewrite `webhook-url` (se
 ## 5. What to include when you report a problem
 
 `node --version`, `uname -sm`, the **exact** first error line, whether you used the loopback demo or the real setup, and the output of `GUARD_DEBUG=1 <same command>` for the CLI. Do not include webhook URLs, key files or the `.guard-broker` directory.
+
+## MCP shell (`bin/guard-mcp.mjs`)
+
+- `guard-mcp` exits with `2` and prints one code line: run `node bin/guard-mcp.mjs --explain <CODE>` for the cause and the next step. The full table is in [MCP-QUICKSTART.md, section 8](MCP-QUICKSTART.md#8-errors-and-fixes).
+- `WIRING_PATH_UNTRUSTED` from `node tools/mcp-pin.mjs s4-tree ...`: the tree is not root-owned. That is expected in your own clone; see [MCP-QUICKSTART.md, section 5](MCP-QUICKSTART.md#5-pin-the-s4-tree).
+- To check that the shell works at all on this machine, run `node examples/mcp-loopback-demo.mjs` (no setup, no network).

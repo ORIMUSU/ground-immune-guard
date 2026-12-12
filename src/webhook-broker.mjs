@@ -1,11 +1,12 @@
-// r52 discord (DEC-GUARD-0060 part 2): the Broker side of the Discord Webhook connector. Runs ONLY inside
+// discord: the Broker side of the Discord Webhook connector. Runs ONLY inside
 // tools/guard-broker.mjs (the Broker process). The Webhook URL is read here, from a file named in guard-broker.json, and
 // never leaves this module: not in argv/env, not in any answer, log line, error code or journal line. Answers and the
 // journal carry only codes, numbers, the destination id, a short attempt ref, and HMACs under the Broker key K.
 //
 // Delivery contract (Discord webhooks have NO idempotency key; this module is honest about it):
-//   - POST <url>?wait=true {content, username:"Guard ref <ref>", allowed_mentions:{parse:[]}}; 2xx -> DELIVERED with the
-//     returned message id (Discord answers the created message on ?wait=true).
+//   - POST <url>?wait=true {content, username:"Guard ref <ref>", allowed_mentions:{parse:[]}}; 2xx WITH a usable message id
+//     (1..25 digits; Discord answers the created message on ?wait=true) -> DELIVERED. A 2xx without a usable id (id missing, null,
+//     empty, not digits, too long, body empty / not JSON / cut off / aborted) is UNKNOWN_DELIVERY, never DELIVERED.
 //   - NOT SENT (provably): refused before any request (bad dest, too long, expired, journal bad, same body still UNKNOWN),
 //     a connect/handshake failure BEFORE the socket was connected (no request byte left; retried with backoff within the
 //     budget), 429 (rate-limited requests are not processed: retried after retry_after if it fits the caps, else
@@ -18,11 +19,13 @@
 //   - Write-ahead: a 'begin' line is fsync'd before the request; a 'begin' without 'end' after a Broker restart is UNKNOWN.
 // Mode: 'observe' never POSTs (outcome OBSERVED, journaled); 'enforce' delivers. observe_until forces observe before that
 // time even when mode is 'enforce'. trial_expires_at (required) stops every send after it (WEBHOOK_TRIAL_EXPIRED).
-import {lstatSync,openSync,readSync,closeSync,fstatSync,writeSync,fsyncSync,readFileSync,existsSync,constants as FS} from 'node:fs';
+import {lstatSync,openSync,readSync,closeSync,readFileSync,constants as FS} from 'node:fs';
 import {isAbsolute,normalize,dirname} from 'node:path';
 import {request as httpRequest} from 'node:http';
 import {request as httpsRequest} from 'node:https';
 import {ancestorAllowed} from './evidence-key.mjs';
+import {createHash} from 'node:crypto';
+import {openJournal as openJournalFile,journalWrite} from './actuator-journal.mjs';
 
 const fail=(code)=>{const e=Error(code);e.code=code;return e;};
 export const DISCORD_HOSTS=Object.freeze(['discord.com','canary.discord.com','ptb.discord.com','discordapp.com']);
@@ -84,42 +87,23 @@ export function parseWebhookConfig(w){
     max429WaitMs:int(w.max_429_wait_ms,5000,0,15000,'WEBHOOK_429_WAIT_BAD'),maxTries:int(w.max_tries,3,1,5,'WEBHOOK_TRIES_BAD'),
     budgetMs:int(w.budget_ms,20000,1000,25000,'WEBHOOK_BUDGET_BAD')});
 }
+// the legacy webhook_send op carries no delegation, so it is allowed only for a loopback test target
+// (tests and demos). Anything else must come through the common layer's 'actuate' op, which requires a delegation.
+export function legacyWebhookSendAllowed(cfg){return !!cfg&&cfg.testLoopbackOnly===true;}
 export function effectiveMode(cfg,nowMs){return cfg.mode==='enforce'&&!(cfg.observeUntil&&nowMs<Date.parse(cfg.observeUntil))?'enforce':'observe';}
 
 // ---- journal (Broker workdir, 0600, append-only, HMAC-chained under K: domain 'wjournal') ----------------------------
-function canonLine(o){return JSON.stringify(Object.keys(o).sort().reduce((a,k)=>(a[k]=o[k],a),{}));}
-export function openJournal(file,hmac){
-  const st={ok:true,code:null,prev:'0'.repeat(64),seq:0,attempts:new Map(),unknownByBody:new Map(),fd:null};
-  if(existsSync(file)){
-    let l;try{l=lstatSync(file);}catch{l=null;}
-    const uid=typeof process.getuid==='function'?process.getuid():null;
-    if(!l||l.isSymbolicLink()||!l.isFile()||(l.mode&0o077)||(uid!==null&&l.uid!==uid)){st.ok=false;st.code='WEBHOOK_JOURNAL_BAD';return st;}
-    const lines=readFileSync(file,'utf8').split('\n').filter(Boolean);
-    for(const ln of lines){
-      let o;try{o=JSON.parse(ln);}catch{st.ok=false;st.code='WEBHOOK_JOURNAL_BAD';return st;}
-      const {mac,...rest}=o;
-      if(rest.prev!==st.prev||rest.seq!==st.seq+1||hmac(st.prev+'\u0000'+canonLine(rest),'wjournal')!==mac){st.ok=false;st.code='WEBHOOK_JOURNAL_BAD';return st;}
-      st.prev=mac;st.seq=rest.seq;apply(st,rest);
-    }
-    // a 'begin' with no 'end' (Broker died mid-send) is UNKNOWN: the request may have left
-    for(const [id,a] of st.attempts)if(a.outcome==='PENDING'){a.outcome='UNKNOWN_DELIVERY';a.why='BROKER_RESTART_MID_SEND';if(a.body_k)st.unknownByBody.set(a.body_k,id);}
-  }
-  try{st.fd=openSync(file,FS.O_WRONLY|FS.O_APPEND|FS.O_CREAT|FS.O_NOFOLLOW,0o600);const s=fstatSync(st.fd);if(!s.isFile()||(s.mode&0o077)){st.ok=false;st.code='WEBHOOK_JOURNAL_BAD';}}
-  catch{st.ok=false;st.code='WEBHOOK_JOURNAL_BAD';}
-  return st;
-}
+// the file handling moved to src/actuator-journal.mjs (same lines on disk); what a webhook line means stays here.
+const WEBHOOK_JOURNAL={domain:'wjournal',badCode:'WEBHOOK_JOURNAL_BAD',writeCode:'WEBHOOK_JOURNAL_WRITE_FAILED',
+  init:()=>({attempts:new Map(),unknownByBody:new Map()}),apply,
+  // a 'begin' with no 'end' (Broker died mid-send) is UNKNOWN: the request may have left
+  afterLoad:(st)=>{for(const [id,a] of st.attempts)if(a.outcome==='PENDING'){a.outcome='UNKNOWN_DELIVERY';a.why='BROKER_RESTART_MID_SEND';if(a.body_k)st.unknownByBody.set(a.body_k,id);}}};
+export function openJournal(file,hmac){return openJournalFile(file,hmac,WEBHOOK_JOURNAL);}
 function apply(st,r){
   if(r.type==='begin')st.attempts.set(r.attempt_id,{outcome:'PENDING',body_k:r.body_k,ref:r.ref});
   else if(r.type==='end'){const a=st.attempts.get(r.attempt_id)??{};Object.assign(a,{outcome:r.outcome,http_status:r.http_status??null,message_id:r.message_id??null,tries:r.tries??0,wait_ms:r.wait_ms??0,mode:r.mode});
     st.attempts.set(r.attempt_id,a);if(r.outcome==='UNKNOWN_DELIVERY'&&a.body_k)st.unknownByBody.set(a.body_k,r.attempt_id);}
   else if(r.type==='resolve'){const a=st.attempts.get(r.attempt_id);if(a){a.resolved=r.resolution;}for(const [b,id] of st.unknownByBody)if(id===r.attempt_id)st.unknownByBody.delete(b);}
-}
-function journalWrite(st,hmac,rec){
-  if(!st.ok||st.fd===null)throw fail(st.code??'WEBHOOK_JOURNAL_BAD');
-  const rest={...rec,seq:st.seq+1,prev:st.prev,at:new Date().toISOString()};
-  const mac=hmac(st.prev+'\u0000'+canonLine(rest),'wjournal');
-  try{writeSync(st.fd,JSON.stringify({...rest,mac})+'\n');fsyncSync(st.fd);}catch{st.ok=false;st.code='WEBHOOK_JOURNAL_WRITE_FAILED';throw fail(st.code);}
-  st.prev=mac;st.seq=rest.seq;apply(st,rest);
 }
 
 // ---- one HTTP attempt. connected=false means no request byte can have left (TCP connect / TLS handshake not done) --------
@@ -147,6 +131,23 @@ function postOnce(v,bodyBuf,timeoutMs,testLoopbackOnly){
   });
 }
 const sleep=(ms)=>new Promise(r=>setTimeout(r,ms));
+// verify: one GET under the webhook path (same host rules as postOnce; test mode never looks a name up)
+function getOnce(v,suffix,timeoutMs,testLoopbackOnly){
+  return new Promise((resolve)=>{
+    const u=v.u;const https=u.protocol==='https:';let done=false;
+    const finish=(r)=>{if(done)return;done=true;clearTimeout(t);resolve(r);};
+    const opts={method:'GET',host:u.hostname.replace(/^\[|\]$/g,''),port:u.port||(https?443:80),path:u.pathname+suffix+(u.search||''),agent:false,headers:{'user-agent':'DiscordBot (immune-guard-broker, 1)'}};
+    if(testLoopbackOnly)opts.lookup=(h,o,cb)=>cb(fail('WEBHOOK_TEST_NO_DNS'));
+    let req;
+    try{req=(https?httpsRequest:httpRequest)(opts,(res)=>{const chunks=[];let n=0;
+      res.on('data',(c)=>{n+=c.length;if(n<=65536)chunks.push(c);});
+      res.on('end',()=>{let json=null;try{json=JSON.parse(Buffer.concat(chunks).toString('utf8'));}catch{}finish({status:res.statusCode,json});});
+      res.on('error',()=>finish({status:null}));});}catch{resolve({status:null});return;}
+    req.on('error',()=>finish({status:null}));
+    const t=setTimeout(()=>{finish({status:null});try{req.destroy();}catch{}},timeoutMs);
+    req.end();
+  });
+}
 
 // The Broker's webhook service. hmac = the Broker's EVK.hmac (K never leaves it). Returns {health, send, resolve}.
 export function createWebhookService(cfg,{hmac,journalFile,now=Date.now}){
@@ -166,16 +167,27 @@ export function createWebhookService(cfg,{hmac,journalFile,now=Date.now}){
     const prior=J.attempts.get(aid);
     if(prior)return out({outcome:prior.outcome==='PENDING'?'UNKNOWN_DELIVERY':prior.outcome,duplicate:true,attempt_ref:prior.ref,message_id:prior.message_id??null,http_status:prior.http_status??null,tries:0,mode:prior.mode??null});
     const content=req.content;
-    if(typeof content!=='string'||!content.trim())return out({outcome:'NOT_SENT',code:'WEBHOOK_EMPTY'});
-    if([...content].length>CONTENT_MAX_CHARS||Buffer.byteLength(content)>CONTENT_MAX_BYTES)return out({outcome:'NOT_SENT',code:'WEBHOOK_CONTENT_TOO_LONG'});
-    if(Array.isArray(req.files)&&req.files.length)return out({outcome:'NOT_SENT',code:'WEBHOOK_FILES_UNSUPPORTED'});
-    if(now()>=Date.parse(cfg.trialExpiresAt))return out({outcome:'NOT_SENT',code:'WEBHOOK_TRIAL_EXPIRED'});
-    const bodyK=hmac(cfg.destId+'\u0000'+content,'webhookbody');
+    const pre=precheck(content,req.files);if(pre)return out({outcome:'NOT_SENT',code:pre});
+    const bodyK=bodyKey(content);
     const held=J.unknownByBody.get(bodyK);if(held)return out({outcome:'NOT_SENT',code:'UNKNOWN_PRIOR_SAME_BODY',held_ref:J.attempts.get(held)?.ref??null});
     const ref=aid.slice(0,12);const mode=effectiveMode(cfg,now());
     try{journalWrite(J,hmac,{type:'begin',attempt_id:aid,ref,body_k:bodyK,mode});}catch(e){return out({outcome:'NOT_SENT',code:e.code});}
     const end=(r)=>{try{journalWrite(J,hmac,{type:'end',attempt_id:aid,mode,...r});}catch{}return out({attempt_ref:ref,mode,...r});};
-    if(mode==='observe')return end({outcome:'OBSERVED',tries:0,wait_ms:0,http_status:null,message_id:null});
+    return end(await deliverCore(content,ref,mode));
+  }
+  // the checks every send makes before anything is written (code or null). Same order and codes as before.
+  function precheck(content,files){
+    if(typeof content!=='string'||!content.trim())return 'WEBHOOK_EMPTY';
+    if([...content].length>CONTENT_MAX_CHARS||Buffer.byteLength(content)>CONTENT_MAX_BYTES)return 'WEBHOOK_CONTENT_TOO_LONG';
+    if(Array.isArray(files)&&files.length)return 'WEBHOOK_FILES_UNSUPPORTED';
+    if(now()>=Date.parse(cfg.trialExpiresAt))return 'WEBHOOK_TRIAL_EXPIRED';
+    return null;
+  }
+  const bodyKey=(content)=>hmac(cfg.destId+'\u0000'+content,'webhookbody');
+  // the delivery itself (observe, or POST with the bounded retries), WITHOUT journaling: the caller journals around it
+  // (send() above with the webhook journal; the common actuator layer with its own). Returns the end record.
+  async function deliverCore(content,ref,mode){
+    if(mode==='observe')return {outcome:'OBSERVED',tries:0,wait_ms:0,http_status:null,message_id:null};
     const bodyBuf=Buffer.from(JSON.stringify({content,username:'Guard ref '+ref,allowed_mentions:{parse:[]}}),'utf8');
     const t0=now();let tries=0,waited=0;
     for(;;){
@@ -186,20 +198,38 @@ export function createWebhookService(cfg,{hmac,journalFile,now=Date.now}){
         if(!r.connected){   // nothing left the box: a bounded retry is safe
           const back=[250,1000][tries-1]??1000;
           if(tries<cfg.maxTries&&now()-t0+back<cfg.budgetMs){await sleep(back);waited+=back;continue;}
-          return end({outcome:'NOT_SENT',code:'WEBHOOK_CONNECT_FAILED',tries,wait_ms:waited,http_status:null,message_id:null});}
-        return end({outcome:'UNKNOWN_DELIVERY',code:r.error==='TIMEOUT'?'WEBHOOK_TIMEOUT':'WEBHOOK_DISCONNECT',tries,wait_ms:waited,http_status:null,message_id:null});
+          return {outcome:'NOT_SENT',code:'WEBHOOK_CONNECT_FAILED',tries,wait_ms:waited,http_status:null,message_id:null};}
+        return {outcome:'UNKNOWN_DELIVERY',code:r.error==='TIMEOUT'?'WEBHOOK_TIMEOUT':'WEBHOOK_DISCONNECT',tries,wait_ms:waited,http_status:null,message_id:null};
       }
       const s=r.status;
       if(s>=200&&s<300){const id=r.json&&typeof r.json.id==='string'&&/^\d{1,25}$/.test(r.json.id)?r.json.id:null;
-        return end({outcome:'DELIVERED',tries,wait_ms:waited,http_status:s,message_id:id,...(r.error?{code:'WEBHOOK_BODY_ABORTED'}:{})});}
+        // A 2xx alone does not prove a delivered message.
+        // Only a 2xx WITH a usable id (a string of 1..25 digits) is DELIVERED. A 2xx whose body has no usable id, cannot be parsed
+        // (empty, not JSON, cut off) or was aborted is UNKNOWN_DELIVERY: the message may exist, so it is never resent (the callers journal
+        // UNKNOWN and hold the same body: UNKNOWN_PRIOR_SAME_BODY). Fail closed. N1: the old "DELIVERED + code WEBHOOK_BODY_ABORTED" form is
+        // gone on purpose, not left as a dead branch: after this check no DELIVERED answer can carry message_id null or an error code.
+        if(id===null){const why=r.error?'WEBHOOK_BODY_ABORTED':r.json==null?'WEBHOOK_BODY_UNPARSABLE':'WEBHOOK_NO_MESSAGE_ID';
+          return {outcome:'UNKNOWN_DELIVERY',code:why,tries,wait_ms:waited,http_status:s,message_id:null};}
+        return {outcome:'DELIVERED',tries,wait_ms:waited,http_status:s,message_id:id};}
       if(s===429){
         let ra=r.json&&Number.isFinite(r.json.retry_after)?r.json.retry_after:Number(r.retryAfterHdr);
         const ms=Number.isFinite(ra)&&ra>=0?Math.ceil(ra*1000):null;
         if(ms!==null&&tries<cfg.maxTries&&ms<=cfg.max429WaitMs&&now()-t0+ms<cfg.budgetMs){await sleep(ms);waited+=ms;continue;}
-        return end({outcome:'NOT_SENT',code:'WEBHOOK_RATE_LIMITED',tries,wait_ms:waited,http_status:s,message_id:null});}
-      if(s>=500)return end({outcome:'UNKNOWN_DELIVERY',code:'WEBHOOK_5XX',tries,wait_ms:waited,http_status:s,message_id:null});
-      return end({outcome:'NOT_SENT',code:s===404?'WEBHOOK_GONE':'WEBHOOK_REJECTED',tries,wait_ms:waited,http_status:s,message_id:null});
+        return {outcome:'NOT_SENT',code:'WEBHOOK_RATE_LIMITED',tries,wait_ms:waited,http_status:s,message_id:null};}
+      if(s>=500)return {outcome:'UNKNOWN_DELIVERY',code:'WEBHOOK_5XX',tries,wait_ms:waited,http_status:s,message_id:null};
+      return {outcome:'NOT_SENT',code:s===404?'WEBHOOK_GONE':'WEBHOOK_REJECTED',tries,wait_ms:waited,http_status:s,message_id:null};
     }
+  }
+  // verify: read the message back (GET <webhook>/messages/<id>, Discord's "Get Webhook Message"). Answers codes, the id and
+  // sha256 of the content the counterparty holds; never the URL. found:false on 404; reachable:false when no answer.
+  async function readMessage(messageId){
+    if(disabled)return {reachable:false,found:false,code:disabled};
+    if(typeof messageId!=='string'||!/^\d{1,25}$/.test(messageId))return {reachable:true,found:false,code:'WEBHOOK_MESSAGE_ID_BAD'};
+    const r=await getOnce(v,'/messages/'+messageId,Math.max(200,cfg.requestTimeoutMs),cfg.testLoopbackOnly);
+    if(r.status==null)return {reachable:false,found:false,code:'WEBHOOK_VERIFY_NO_ANSWER'};
+    if(r.status===404)return {reachable:true,found:false,code:'WEBHOOK_MESSAGE_NOT_FOUND'};
+    if(r.status<200||r.status>=300||!r.json||typeof r.json.id!=='string')return {reachable:false,found:false,code:'WEBHOOK_VERIFY_BAD_ANSWER'};
+    return {reachable:true,found:true,message_id:r.json.id,content_sha256:typeof r.json.content==='string'?createHash('sha256').update(r.json.content).digest('hex'):null};
   }
   // owner only (checked by the caller): mark an UNKNOWN attempt as delivered / not delivered after looking at the channel
   function resolve({attempt_id,resolution}){
@@ -209,5 +239,6 @@ export function createWebhookService(cfg,{hmac,journalFile,now=Date.now}){
     journalWrite(J,hmac,{type:'resolve',attempt_id,resolution});return {resolved:resolution};
   }
   const unknown=()=>[...J.attempts].filter(([,a])=>a.outcome==='UNKNOWN_DELIVERY'&&!a.resolved).map(([id,a])=>({attempt_id:id,ref:a.ref}));
-  return {health,send,resolve,unknown};
+  const heldBody=(content)=>{const id=J.unknownByBody.get(bodyKey(content));return id?(J.attempts.get(id)?.ref??id.slice(0,12)):null;};   // legacy-journal hold seen by the actuator path
+  return {health,send,resolve,unknown,precheck,deliverCore,readMessage,heldBody,mode:()=>effectiveMode(cfg,now()),ready:()=>!disabled&&J.ok,destId:cfg.destId,urlK};
 }

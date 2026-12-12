@@ -1,4 +1,4 @@
-// Hash-chained evidence log (DA §1-5, R10). Rows carry ids, fingerprints, labels and reason codes ONLY (EXIT-LOG, T-X4).
+// Hash-chained evidence log. Rows carry ids, fingerprints, labels and reason codes ONLY (EXIT-LOG, T-X4).
 // Any string field longer than 200 chars or any field named content/body/text/subject is refused (fail closed).
 import {canon,sha256} from './canon.mjs';
 const FORBIDDEN=new Set(['content','body','text','subject','title','preview','statement']);
